@@ -8,7 +8,7 @@ owner: Parth Patel
 created: 2026-11-15
 last_updated: 2026-11-15
 last_verified_commit: null
-version: 0.3.2
+version: 0.4.0
 tags:
   - dsh-plugin
   - subscriptions
