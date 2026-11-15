@@ -22,6 +22,8 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-agent'
 // Type-only: activates the `ctx.systemPrompt` Context merge.
 import type {} from '@deepseek-ai/dsh-system-prompt'
+// Type-only: activates the `ctx.credentials` Context merge, where the composition mounts it.
+import type {} from '@deepseek-ai/dsh-credentials'
 // Type-only: activates the `ctx.web` Context merge for optional registration.
 import type {} from '@deepseek-ai/dsh-web'
 // Type-only: `ctx.fiber.entry` (Loader) and `ctx.settings` augmentations.
@@ -149,8 +151,9 @@ import type { AntigravityRuntimeConfig } from './providers/antigravity.js'
 import { createXSearchTool } from './tools/x-search.js'
 import { createImageGenerateTool } from './tools/image-generate.js'
 import { createVideoGenerateTool, videosDirectory } from './tools/video-generate.js'
-import { KEY_ACCOUNT, isKeyProviderId, KeyStore, KeyUsage } from './usage-providers/index.js'
-import type { KeyProviderId, KeyProviderView, UsageProviderId } from './usage-providers/index.js'
+import { KEY_ACCOUNT, isCredentialProviderId, isKeyProviderId, KeyStore, KeyUsage } from './usage-providers/index.js'
+import type { CredentialProviderView, CredentialUsageProvider, KeyProviderId, KeyProviderView, UsageProviderId } from './usage-providers/index.js'
+import { fetchOpencodeGoUsage, resolveOpencodeGoKey } from './usage-providers/opencode-go.js'
 import { ensureConnectAttemptTimeout, proxiedFetch, proxyGetConfig, proxySetConfig, proxyTestConnection, restoreConnectAttemptTimeout } from './http.js'
 import {
   CLAUDE_PROMPT_CACHE_TTLS,
@@ -258,7 +261,7 @@ const poolMemberSchema: z<PoolMemberRef> = z.object({
  */
 const usagePreferencesSchema = z.object({
   composer: z.boolean().default(true),
-  pinned: z.array(z.union(['codex', 'claude', 'grok', 'copilot', 'antigravity', 'zai', 'ollama-cloud', 'kimi', 'minimax', 'cline-pass', 'openrouter', 'nanogpt'])).default([]),
+  pinned: z.array(z.union(['codex', 'claude', 'grok', 'copilot', 'antigravity', 'zai', 'ollama-cloud', 'kimi', 'minimax', 'cline-pass', 'openrouter', 'nanogpt', 'opencode-go'])).default([]),
   display: z.union(['left', 'used']).default('left'),
   paceWarnings: z.boolean().default(true),
 })
@@ -473,6 +476,8 @@ export class SubscriptionsAuthController implements AuthController {
     /** Display reads with per-reason refresh limits and live updates from model replies. */
     private readonly usageService?: UsageService,
     private readonly keyUsage?: KeyUsage,
+    /** Usage-only providers whose key DSH already resolves (OpenCode Go). */
+    private readonly credentialUsage?: CredentialUsageProvider,
   ) {}
 
   prepareReset(account: string, signal: AbortSignal) {
@@ -487,7 +492,7 @@ export class SubscriptionsAuthController implements AuthController {
 
   usage(provider: UsageProviderId, account: string, signal: AbortSignal, force = false, reason?: UsageReadReason): Promise<ProviderUsage> {
     if (this.usageService !== undefined) return this.usageService.read(provider, account, reason ?? (force ? 'manual' : 'poll'))
-    if (isKeyProviderId(provider)) return Promise.resolve({ supported: false })
+    if (isKeyProviderId(provider) || isCredentialProviderId(provider)) return Promise.resolve({ supported: false })
     if (force) this.onUsageForced?.(provider, account)
     const fetcher = this.usageFetchers[provider]
     if (fetcher === undefined) return Promise.resolve({ supported: false })
@@ -524,6 +529,18 @@ export class SubscriptionsAuthController implements AuthController {
 
   async keyProviders(): Promise<KeyProviderView[]> {
     return this.keyUsage?.list() ?? []
+  }
+
+  /** Usage-only providers DSH keys itself, with whether their key resolves. */
+  async credentialProviders(): Promise<CredentialProviderView[]> {
+    if (this.credentialUsage === undefined) return []
+    const tail = await this.credentialUsage.tail()
+    return [{
+      id: this.credentialUsage.id,
+      name: this.credentialUsage.name,
+      configured: tail !== undefined,
+      ...tail === undefined ? {} : { tail },
+    }]
   }
 
   async setKey(id: KeyProviderId, key: string): Promise<void> {
@@ -900,8 +917,29 @@ export function apply(ctx: Context, config: Config): void {
   // degrade the strategy (zero urgency), not stall the user's request.
   const keyUsage = new KeyUsage(new KeyStore(), proxiedFetch, id => { usageTracker.invalidate(id, KEY_ACCOUNT); usage.revision++ })
   void keyUsage.load().catch(error => { ctx.logger.warn(`dsh-plugin-subscription-usage: usage keys: ${error instanceof Error ? error.message : String(error)}`) })
+  // OpenCode Go is DSH's own provider, so its key is the credential DSH resolves
+  // for that route. Reading it per fetch keeps this plugin free of a second copy
+  // and lets a rotated key reach the next usage read.
+  const credentialUsage: CredentialUsageProvider = {
+    id: 'opencode-go',
+    name: 'OpenCode Go',
+    async tail() {
+      return (await resolveOpencodeGoKey(ctx.get('credentials')))?.slice(-4)
+    },
+    async fetch(signal) {
+      const key = await resolveOpencodeGoKey(ctx.get('credentials'))
+      if (key === undefined) throw new Error('OpenCode Go has no API key in the DSH credential store')
+      try {
+        return await fetchOpencodeGoUsage(key, proxiedFetch, signal)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        throw new Error(message.split(key).join('…'))
+      }
+    },
+  }
   const fetcherFor = (provider: UsageProviderId, account: string): (() => Promise<ProviderUsage>) | undefined => {
     if (isKeyProviderId(provider)) return keyUsage.has(provider) ? () => keyUsage.fetchStored(provider) : undefined
+    if (isCredentialProviderId(provider)) return () => credentialUsage.fetch(AbortSignal.timeout(POOL_USAGE_TIMEOUT_MS))
     switch (provider) {
       case 'codex': {
         // Settings reads the pool cache too: use the complete usage fetcher
@@ -945,8 +983,8 @@ export function apply(ctx: Context, config: Config): void {
   const usageTracker = new PoolUsageTracker(fetcherFor)
   const usage = new UsageService({
     tracker: usageTracker,
-    hasEndpoint: provider => isKeyProviderId(provider) ? keyUsage.has(provider) : usageFetchers[provider] !== undefined,
-    onManualRefresh: (provider, account) => { if (!isKeyProviderId(provider)) poolHealth?.clear(provider, account) },
+    hasEndpoint: provider => isKeyProviderId(provider) ? keyUsage.has(provider) : isCredentialProviderId(provider) ? true : usageFetchers[provider] !== undefined,
+    onManualRefresh: (provider, account) => { if (!isKeyProviderId(provider) && !isCredentialProviderId(provider)) poolHealth?.clear(provider, account) },
   })
   const observeResponse = (provider: ProviderId) =>
     (response: Response, account: string, sessionId: string | undefined): void => {
@@ -1407,6 +1445,7 @@ export function apply(ctx: Context, config: Config): void {
     (provider, account) => poolHealth?.clear(provider, account),
     usage,
     keyUsage,
+    credentialUsage,
   )
   registerAuthRpc(ctx, authController, speed, {
     get: () => proxyGetConfig(),
@@ -1548,6 +1587,9 @@ export function apply(ctx: Context, config: Config): void {
       if (account !== undefined) targets.push({ provider, key: account.key, label: account.account ?? account.key })
     }
     for (const view of await authController.keyProviders()) {
+      if (view.configured) targets.push({ provider: view.id, key: KEY_ACCOUNT, label: view.name })
+    }
+    for (const view of await authController.credentialProviders()) {
       if (view.configured) targets.push({ provider: view.id, key: KEY_ACCOUNT, label: view.name })
     }
     return targets

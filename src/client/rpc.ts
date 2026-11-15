@@ -6,12 +6,12 @@
 import type { ConnectionHandle, RpcResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { AccountStatus, ProviderStatus, ProviderAccountCatalog } from '../auth/rpc.js'
 import type { ProviderId } from '../auth/store.js'
-import type { KeyProviderId, KeyProviderView } from '../usage-providers/index.js'
+import type { CredentialProviderId, KeyProviderId, KeyProviderView } from '../usage-providers/index.js'
 import type { ClaudePromptCacheTtlSetting, ProviderPreferences, SubscriptionTool } from '../provider-settings.js'
 import type { DisplayUsage, UsageReadReason } from '../usage/service.js'
 import type { ProxyConfigView, ProxyInput, ProxyTestResult } from '../http.js'
 
-export type { KeyProviderId, KeyProviderView, AccountStatus, ProviderStatus, ProviderId, ProviderPreferences, DisplayUsage, UsageReadReason, ProxyConfigView, ProxyTestResult }
+export type { CredentialProviderId, KeyProviderId, KeyProviderView, AccountStatus, ProviderStatus, ProviderId, ProviderPreferences, DisplayUsage, UsageReadReason, ProxyConfigView, ProxyTestResult }
 
 /** Every provider this plugin can route, in Models-page order. Names and metering come from `status`. */
 export const PROVIDERS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'copilot', 'antigravity']
@@ -19,10 +19,13 @@ export const PROVIDERS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'cop
 /** Providers that read usage with a pasted key, in Usage-page order. Mirrors the Host's `KEY_PROVIDER_IDS`. */
 export const KEY_PROVIDERS: readonly KeyProviderId[] = ['zai', 'ollama-cloud', 'kimi', 'minimax', 'cline-pass', 'openrouter', 'nanogpt']
 
-/** Any provider the Usage page and gauge can show. */
-export type UsageProviderId = ProviderId | KeyProviderId
+/** Usage-only providers whose key DSH stores, in Usage-page order. Mirrors the Host's `CREDENTIAL_PROVIDER_IDS`. */
+export const CREDENTIAL_PROVIDERS: readonly CredentialProviderId[] = ['opencode-go']
 
-export const USAGE_PROVIDERS: readonly UsageProviderId[] = [...PROVIDERS, ...KEY_PROVIDERS]
+/** Any provider the Usage page and gauge can show. */
+export type UsageProviderId = ProviderId | KeyProviderId | CredentialProviderId
+
+export const USAGE_PROVIDERS: readonly UsageProviderId[] = [...PROVIDERS, ...KEY_PROVIDERS, ...CREDENTIAL_PROVIDERS]
 
 export const isUsageProviderId = (value: unknown): value is UsageProviderId =>
   typeof value === 'string' && (USAGE_PROVIDERS as readonly string[]).includes(value)

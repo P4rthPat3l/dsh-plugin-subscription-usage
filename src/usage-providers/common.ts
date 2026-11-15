@@ -36,6 +36,16 @@ export type KeyProviderId = (typeof KEY_PROVIDER_IDS)[number]
 export const isKeyProviderId = (value: unknown): value is KeyProviderId =>
   typeof value === 'string' && (KEY_PROVIDER_IDS as readonly string[]).includes(value)
 
+/**
+ * Ids of usage-only providers whose key DSH itself resolves, so this plugin
+ * reads usage without a second copy of the secret.
+ */
+export const CREDENTIAL_PROVIDER_IDS = ['opencode-go'] as const
+export type CredentialProviderId = (typeof CREDENTIAL_PROVIDER_IDS)[number]
+
+export const isCredentialProviderId = (value: unknown): value is CredentialProviderId =>
+  typeof value === 'string' && (CREDENTIAL_PROVIDER_IDS as readonly string[]).includes(value)
+
 export class KeyRejectedError extends Error {}
 
 /** GET or POST one JSON endpoint with a bearer key. */

@@ -15,8 +15,8 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { PROVIDER_IDS, PROVIDER_SHORT_NAMES, type ProviderId } from './store.js'
 import type { ProviderUsage } from '../providers/common.js'
 import type { UsageReadReason } from '../usage/service.js'
-import { isKeyProviderId, KEY_ACCOUNT, KEY_PROVIDER_IDS } from '../usage-providers/index.js'
-import type { KeyProviderId, KeyProviderView, UsageProviderId } from '../usage-providers/index.js'
+import { isCredentialProviderId, isKeyProviderId, KEY_ACCOUNT, KEY_PROVIDER_IDS } from '../usage-providers/index.js'
+import type { CredentialProviderId, CredentialProviderView, KeyProviderId, KeyProviderView, UsageProviderId } from '../usage-providers/index.js'
 import type { ProxyConfigView, ProxyDraft, ProxyInput, ProxyTestResult } from '../http.js'
 import type { CliVersion } from '../providers/npm-cli-version.js'
 
@@ -195,6 +195,8 @@ export interface AuthController {
   hasUsage?(provider: ProviderId): boolean
   /** Key providers (Z.ai, Ollama Cloud, Kimi Code) with whether a key is stored. */
   keyProviders?(): Promise<KeyProviderView[]>
+  /** Usage-only providers whose key DSH already resolves (OpenCode Go). */
+  credentialProviders?(): Promise<CredentialProviderView[]>
   /** Check a key with one usage read, then store it. */
   setKey?(id: KeyProviderId, key: string): Promise<void>
   removeKey?(id: KeyProviderId): Promise<void>
@@ -360,6 +362,9 @@ function readProvider(payload: unknown): ProviderId {
 function readUsageProvider(payload: unknown): UsageProviderId {
   if (typeof payload === 'object' && payload !== null && isKeyProviderId((payload as Record<string, unknown>).provider)) {
     return (payload as { provider: KeyProviderId }).provider
+  }
+  if (typeof payload === 'object' && payload !== null && isCredentialProviderId((payload as Record<string, unknown>).provider)) {
+    return (payload as { provider: CredentialProviderId }).provider
   }
   return readProvider(payload)
 }
@@ -614,7 +619,12 @@ async function dispatch(
         busy: false, shortName: view.name, metered: true,
         accounts: [{ key: KEY_ACCOUNT, account: `…${view.tail ?? ''}`, isDefault: true }],
       }] as const)
-      return ok({ usageRevision: controller.usageRevision?.() ?? 0, keyProviders: keyViews, providers: Object.fromEntries([...keyEntries, ...entries.map(([provider, status], index) => {
+      // OpenCode Go keys itself: a resolved credential reports like a one-account provider too.
+      const credentialEntries = (await controller.credentialProviders?.() ?? []).filter(view => view.configured).map(view => [view.id, {
+        busy: false, shortName: view.name, metered: true,
+        accounts: [{ key: KEY_ACCOUNT, account: `…${view.tail ?? ''}`, isDefault: true }],
+      }] as const)
+      return ok({ usageRevision: controller.usageRevision?.() ?? 0, keyProviders: keyViews, providers: Object.fromEntries([...keyEntries, ...credentialEntries, ...entries.map(([provider, status], index) => {
         const displayName = providerSettings?.displayName?.(provider)
         const visibleModels = providerSettings?.visibleModels?.(provider)
         const catalogSize = sizes[index]

@@ -3,8 +3,8 @@
  * OAuth `ProviderId` set, which drives login, model routing and the pool.
  */
 import type { FetchFn, ProviderUsage } from '../providers/common.js'
-import { isKeyProviderId, KEY_PROVIDER_IDS } from './common.js'
-import type { KeyProvider, KeyProviderId } from './common.js'
+import { CREDENTIAL_PROVIDER_IDS, isCredentialProviderId, isKeyProviderId, KEY_PROVIDER_IDS } from './common.js'
+import type { CredentialProviderId, KeyProvider, KeyProviderId } from './common.js'
 import { KeyStore } from './keys.js'
 import { kimi } from './kimi.js'
 import { ollamaCloud } from './ollama-cloud.js'
@@ -16,10 +16,10 @@ import { nanogpt } from './nanogpt.js'
 
 import type { ProviderId } from '../auth/store.js'
 
-export { isKeyProviderId, KEY_PROVIDER_IDS }
-/** Anything the Usage page can read: an OAuth provider or a key provider. */
-export type UsageProviderId = ProviderId | KeyProviderId
-export type { KeyProviderId }
+export { CREDENTIAL_PROVIDER_IDS, isCredentialProviderId, isKeyProviderId, KEY_PROVIDER_IDS }
+/** Anything the Usage page can read: an OAuth provider, a key provider, or a provider DSH keys itself. */
+export type UsageProviderId = ProviderId | KeyProviderId | CredentialProviderId
+export type { CredentialProviderId, KeyProviderId }
 
 const PROVIDERS: Record<KeyProviderId, KeyProvider> = {
   zai,
@@ -41,6 +41,25 @@ export interface KeyProviderView {
   configured: boolean
   /** Last four characters of the key, for recognition. */
   tail?: string
+}
+
+/** One credential-backed provider as `status` reports it. */
+export interface CredentialProviderView {
+  id: CredentialProviderId
+  name: string
+  configured: boolean
+  /** Last four characters of the resolved key, for recognition. */
+  tail?: string
+}
+
+/** A usage-only provider whose key DSH already stores. */
+export interface CredentialUsageProvider {
+  readonly id: CredentialProviderId
+  readonly name: string
+  /** Last four characters of the resolved key; undefined while unconfigured. */
+  tail(): Promise<string | undefined>
+  /** @throws with a message that never contains the key. */
+  fetch(signal: AbortSignal): Promise<ProviderUsage>
 }
 
 const KEY_TIMEOUT_MS = 20_000

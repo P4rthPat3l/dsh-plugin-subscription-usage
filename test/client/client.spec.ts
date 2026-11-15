@@ -7,6 +7,7 @@ import type { UsagePreferencesView } from '../../src/client/prefs.js'
 import { splitAccounts, usageKey } from '../../src/client/store.js'
 import type { StoreSnapshot, UsageEntry } from '../../src/client/store.js'
 import type { AccountStatus, ProviderStatus, StatusValue, UsageProviderId } from '../../src/client/rpc.js'
+import { CREDENTIAL_PROVIDERS, KEY_PROVIDERS, USAGE_PROVIDERS } from '../../src/client/rpc.js'
 import { en } from '../../src/client/locales.js'
 import { shownWindows, tightestWindow, windowLabel } from '../../src/client/meter.js'
 import type { SubscriptionsKey } from '../../src/client/locales.js'
@@ -157,4 +158,16 @@ test('AC-009: a configured key provider is listed in the popover; an unconfigure
   const snap = snapshot({ codex: metered(provider([account('a', true)])), zai: metered(provider([account('key', true)])) })
   assert.deepEqual(popoverProviders([], snap).others.sort(), ['codex', 'zai'])
   assert.deepEqual(popoverProviders([], snapshot({ codex: metered(provider([account('a', true)])) })).others, ['codex'])
+})
+
+test('FEAT-005 AC-008: OpenCode Go is a usage provider the page never offers to add or remove a key for', () => {
+  assert.deepEqual([...CREDENTIAL_PROVIDERS], ['opencode-go'])
+  assert.equal(USAGE_PROVIDERS.includes('opencode-go'), true)
+  assert.equal((KEY_PROVIDERS as readonly string[]).includes('opencode-go'), false)
+})
+
+test('FEAT-005 AC-009: the gauge shows OpenCode Go for a current opencode-go model, and the popover lists it', () => {
+  const snap = snapshot({ 'opencode-go': metered(provider([{ key: 'key', account: '…1234', isDefault: true }])) })
+  assert.deepEqual(gaugeProviders(prefs({}), 'opencode-go', snap), ['opencode-go'])
+  assert.deepEqual(popoverProviders([], snap), { shown: [], others: ['opencode-go'] })
 })
