@@ -87,7 +87,6 @@ export interface Endpoints {
   cancel: [{ provider: ProviderId }, { ok: true }]
   logout: [{ provider: ProviderId; account: string }, { ok: true }]
   setDefault: [{ provider: ProviderId; account: string }, { ok: true }]
-  setPreferredAccount: [{ provider: ProviderId; account?: string }, { ok: true }]
   providerSettings: [{ provider: ProviderId; force?: boolean }, ProviderSettingsValue]
   setProviderSettings: [{ provider: ProviderId; settings: ProviderPreferences }, { ok: true }]
   setModelDefault: [{ provider: ProviderId; model: string; effort?: string }, { ok: true }]

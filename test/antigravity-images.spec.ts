@@ -253,7 +253,7 @@ for (const mode of ['success', 'empty', 'missing-store', 'invalid', 'storage'] a
     const health = new PoolHealthRegistry()
     const warnings: string[] = []
     const pool = new PoolAdapter({ adapters: { antigravity: raw }, health, usage: new PoolUsageTracker(() => undefined),
-      strategy: 'priority', switchMargin: 2, defaultAccount: async () => 'alice', preferredAccount: () => undefined,
+      strategy: 'priority', switchMargin: 2, defaultAccount: async () => 'alice',
       families: async () => new Map([[poolKey('antigravity', OPTIONS.model), { members: ['alice', 'bob'].map(account => ({ provider: 'antigravity' as const, model: OPTIONS.model, account })) }]]),
       tiers: {}, onWarn: value => warnings.push(value) })
     if (mode === 'success') {

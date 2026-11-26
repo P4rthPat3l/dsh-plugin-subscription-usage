@@ -4,7 +4,7 @@ import { gaugeDetail, gaugeProviders, popoverProviders } from '../../src/client/
 import { currentNotice } from '../../src/client/Notice.js'
 import { DEFAULT_PREFS, parsePrefs } from '../../src/client/prefs.js'
 import type { UsagePreferencesView } from '../../src/client/prefs.js'
-import { activeAccountKey, splitAccounts, usageKey } from '../../src/client/store.js'
+import { splitAccounts, usageKey } from '../../src/client/store.js'
 import type { StoreSnapshot, UsageEntry } from '../../src/client/store.js'
 import type { AccountStatus, ProviderStatus, StatusValue, UsageProviderId } from '../../src/client/rpc.js'
 import { CREDENTIAL_PROVIDERS, KEY_PROVIDERS, USAGE_PROVIDERS } from '../../src/client/rpc.js'
@@ -45,15 +45,6 @@ test('AC-011: without a serving account the default account is active', () => {
   const split = splitAccounts(provider([account('a'), account('b', true)]))
   assert.equal(split?.active.key, 'b')
   assert.deepEqual(split?.rest.map(a => a.key), ['a'])
-})
-
-test('a chosen account is the active one, ahead of the serving and default accounts', () => {
-  const status = { ...provider([account('a', true), account('b')], 'b'), preferredAccount: 'a' }
-  assert.equal(activeAccountKey(status), 'a')
-  const split = splitAccounts(status)
-  assert.equal(split?.active.key, 'a')
-  assert.deepEqual(split?.rest.map(a => a.key), ['b'])
-  assert.equal(activeAccountKey(provider([account('a', true)])), 'a', 'no choice keeps the old rule')
 })
 
 const metered = (status: ProviderStatus): ProviderStatus => ({ ...status, metered: true, shortName: 'X' })

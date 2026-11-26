@@ -542,7 +542,7 @@ test('Antigravity fails over between accounts through the shared pool before emi
   pool = new PoolAdapter({
     adapters: { antigravity: adapter }, health: new PoolHealthRegistry(),
     usage: new PoolUsageTracker(() => undefined), strategy: 'priority', switchMargin: 2,
-    defaultAccount: () => tokens.defaultAccount(), preferredAccount: () => undefined, onWarn: () => {}, tiers: {},
+    defaultAccount: () => tokens.defaultAccount(), onWarn: () => {}, tiers: {},
     families: async () => new Map([[poolKey('antigravity', 'gemini-3-flash'), { members: [
       { provider: 'antigravity', model: 'gemini-3-flash', account: 'alice' },
       { provider: 'antigravity', model: 'gemini-3-flash', account: 'bob' },

@@ -26,6 +26,9 @@ export function parseAccountModelId(id: string): { account: string; model: strin
 export function accountAllowsPool(preferences: AccountPreferences | undefined, model: string): boolean {
   return preferences?.poolEnabled !== false && (preferences?.poolModels?.includes(model) ?? true)
 }
+
+/** Badge on the pooled row when a provider has several accounts, so it reads as the automatic choice. */
+const AUTOMATIC_BADGE = { en: 'Automatic', zh: '自动' } as const
 interface Options {
   provider: ProviderId
   adapter: AccountAwareAdapter
@@ -36,7 +39,11 @@ interface Options {
   discoveryTimeoutMs?: number
 }
 
-/** Keeps the registered route separate from raw adapters and pool member seams. */
+/**
+ * Keeps the registered route separate from raw adapters and pool member seams.
+ * With several accounts it also lists each account's models as picker entries,
+ * tagged with the account label, and those route to exactly that account.
+ */
 export class AccountPreferencesAdapter extends LlmAdapter {
   constructor(private readonly options: Options) { super() }
   override providerInfo(provider: string): LlmProviderInfo {
@@ -61,21 +68,13 @@ export class AccountPreferencesAdapter extends LlmAdapter {
   }
   private async requireAccount(account: string, model: string, independent: boolean, signal?: AbortSignal): Promise<void> {
     if (!(await withAbortSignal(this.options.accounts, signal)).some(entry => entry.key === account)
-      || (independent ? this.preference(account)?.independentEntry !== true : !accountAllowsPool(this.preference(account), model))
+      || (independent ? this.preference(account)?.independentEntry === false : !accountAllowsPool(this.preference(account), model))
       || !(await this.models(account, signal)).some(entry => entry.id === model)) {
       throw new LlmError(`Account route unavailable: ${this.options.provider}/${account}/${model}`, 'NO_ADAPTER')
     }
   }
-  /** The chosen account first, then the store's order (default first). */
-  private async orderedAccounts(signal?: AbortSignal): Promise<readonly { key: string; label: string }[]> {
-    const entries = await withAbortSignal(this.options.accounts, signal)
-    const preferred = this.options.settings.preferredAccount(this.options.provider)
-    if (preferred === undefined) return entries
-    const first = entries.filter(entry => entry.key === preferred)
-    return first.length === 0 ? entries : [...first, ...entries.filter(entry => entry.key !== preferred)]
-  }
   private async fallback(model: string, signal?: AbortSignal): Promise<string> {
-    for (const { key } of await this.orderedAccounts(signal)) {
+    for (const { key } of await withAbortSignal(this.options.accounts, signal)) {
       if (!accountAllowsPool(this.preference(key), model)) continue
       try { await this.requireAccount(key, model, false, signal); return key } catch { signal?.throwIfAborted() }
     }
@@ -111,14 +110,29 @@ export class AccountPreferencesAdapter extends LlmAdapter {
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     const result = new Map<string, LlmModelInfo>()
     const catalogs = await Promise.all((await this.options.accounts()).map(async account => ({ ...account, models: await this.models(account.key).catch(() => []) })))
+    const several = catalogs.length > 1
+    // An absent preference follows the account count: sibling accounts are
+    // listed separately so a chat can name the one it wants.
+    const listed = new Set(catalogs
+      .filter(({ key }) => this.preference(key)?.independentEntry ?? several)
+      .map(({ key }) => key))
+    // Badge the pooled row only when account rows sit beside it.
+    const automatic = several && listed.size > 0
     for (const { key, label, models } of catalogs) {
       const preferences = this.preference(key)
       for (const model of models) {
         if (model.id.startsWith(ACCOUNT_MODEL_PREFIX)) continue
-        if (accountAllowsPool(preferences, model.id) && this.options.settings.visible(this.options.provider, model.id) && !result.has(model.id)) result.set(model.id, model)
-        if (preferences?.independentEntry === true && this.options.settings.visible(this.options.provider, model.id)) {
+        if (!this.options.settings.visible(this.options.provider, model.id)) continue
+        if (accountAllowsPool(preferences, model.id) && !result.has(model.id)) {
+          result.set(model.id, automatic ? { ...model, badge: { text: AUTOMATIC_BADGE, tone: 'neutral' } } : model)
+        }
+        if (listed.has(key)) {
           const id = accountModelId(key, model.id)
-          result.set(id, { ...model, id, name: `${preferences.alias || label} · ${this.options.settings.modelName(this.options.provider, model.id, model.name)}` })
+          result.set(id, {
+            ...model, id,
+            name: this.options.settings.modelName(this.options.provider, model.id, model.name),
+            badge: { text: preferences?.alias || label, tone: 'neutral' },
+          })
         }
       }
     }
@@ -150,7 +164,9 @@ export class AccountPreferencesAdapter extends LlmAdapter {
     const owner = this
     const named = this.present(model, info)
     return {
-      model: independent ? { ...named, id, name: `${this.preference(account)?.alias || label} · ${named.name}` } : named,
+      model: independent
+        ? { ...named, id, badge: { text: this.preference(account)?.alias || label || account, tone: 'neutral' } }
+        : named,
       async *stream(options) {
         // Keep the capability-bearing account; revoked permission must fail instead of rerouting.
         await owner.requireAccount(account, model, independent !== undefined, options.signal)

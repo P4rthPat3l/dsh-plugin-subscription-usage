@@ -84,17 +84,6 @@ function CardBody({ provider, store, prefs, rpc, t }: { provider: ProviderId } &
     await call(rpc, 'cancel', { provider }).catch(() => undefined)
     await store.refreshStatus()
   }
-  const chooseAccount = async (account: string | undefined): Promise<void> => {
-    setError(undefined)
-    try {
-      await call(rpc, 'setPreferredAccount', { provider, ...account === undefined ? {} : { account } })
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      // The selector renders the host's value, so re-read it either way.
-      await store.refreshStatus()
-    }
-  }
 
   if (status === undefined) {
     return snapshot.statusError === undefined ? null : <div className="dsm-sub"><span className="dsm-card-error">{snapshot.statusError}</span></div>
@@ -152,7 +141,6 @@ function CardBody({ provider, store, prefs, rpc, t }: { provider: ProviderId } &
         : (
           <div className="dsm-foot">
             <button type="button" className="dsm-btn" onClick={() => { setMode({ kind: 'manage' }) }}>{t('manage')}</button>
-            <AccountChoice t={t} status={status} onChange={account => { void chooseAccount(account) }} />
             <PickerCount t={t} status={status} />
           </div>
         )}
@@ -162,29 +150,6 @@ function CardBody({ provider, store, prefs, rpc, t }: { provider: ProviderId } &
 }
 
 const label = (account: AccountStatus): string => account.account ?? account.key
-
-/**
- * The account that serves requests: Automatic lets the pool choose, a named
- * account is tried first and the pool only fails over on limits. Hidden with
- * one account, where there is nothing to choose.
- * @internal Exported for tests only; the card footer owns the instance.
- */
-export function AccountChoice({ t, status, onChange }: {
-  t: T; status: ProviderStatus; onChange: (account: string | undefined) => void
-}) {
-  if (status.accounts.length < 2) return null
-  return (
-    <>
-      <span className="dsm-muted">{t('accountChoice')}</span>
-      <select className="dsm-select" aria-label={t('accountChoice')} title={t('accountChoiceTitle')}
-        value={status.preferredAccount ?? ''}
-        onChange={event => { onChange(event.target.value === '' ? undefined : event.target.value) }}>
-        <option value="">{t('accountAutomatic')}</option>
-        {status.accounts.map(account => <option key={account.key} value={account.key}>{label(account)}</option>)}
-      </select>
-    </>
-  )
-}
 
 function usageOf(snapshot: StoreSnapshot, provider: UsageProviderId, account: string) {
   const entry = snapshot.usage.get(usageKey(provider, account))

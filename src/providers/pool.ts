@@ -4,9 +4,8 @@
  * catalog. A model listed by several accounts failovers; a model listed by
  * one account is pinned to it. Tiers are extra picker rows. Member
  * selection is sticky per session (so prompt caches survive) and optionally
- * quota-aware; a user-chosen account leads its class. Failures fail over to
- * the next member as long as no stream content chunk has been emitted
- * (leading usage remains buffered).
+ * quota-aware; failures fail over to the next member as long as no stream
+ * content chunk has been emitted (leading usage remains buffered).
  */
 
 import {
@@ -44,8 +43,6 @@ export interface PoolAdapterOptions {
   switchMargin: number
   /** The default account of one provider (for config members omitting `account`). */
   defaultAccount: (provider: ProviderId) => Promise<string | undefined>
-  /** The account the user chose for a provider; it leads its class. */
-  preferredAccount: (provider: ProviderId) => string | undefined
   /** Resolve legacy account aliases before pool deduplication and cache identity. */
   resolveAccount?: (provider: ProviderId, account: string) => Promise<string>
   /** Account pools (auto-aggregated plus config overrides), resolved lazily. */
@@ -57,19 +54,6 @@ export interface PoolAdapterOptions {
 
 /** Bound on sticky-session memory; oldest entries evict past it. */
 const STICKY_SESSION_LIMIT = 1000
-
-/**
- * Move the members of the user's chosen account ahead of the rest of their
- * class. Health and near-full filtering runs first, so the choice never
- * spends a blocked account: the pool fails over instead.
- */
-function preferAccount(members: ConcretePoolMember[], account: string | undefined): ConcretePoolMember[] {
-  if (account === undefined) return members
-  const preferred: ConcretePoolMember[] = []
-  const rest: ConcretePoolMember[] = []
-  for (const member of members) (member.account === account ? preferred : rest).push(member)
-  return preferred.length === 0 || preferred.length === members.length ? members : [...preferred, ...rest]
-}
 
 /** Display form of one member (account shown when pinned). */
 function memberLabel(member: PoolMemberRef): string {
@@ -380,7 +364,6 @@ export class PoolAdapter extends LlmAdapter {
       await Promise.all(usable.map(async member => [member, await this.options.usage.quotaFor(member, this.options.strategy === 'quota_normalized')] as const)),
     )
     const eligible = usable.filter(member => !quotas.get(member)?.exhausted)
-    const preferred = members[0] === undefined ? undefined : this.options.preferredAccount(members[0].provider)
     if (eligible.length === 0) {
       const message = `pool "${poolId}": all currently usable accounts have exhausted subscription quota (>=100% in an applicable window).`
         + ' Request stopped to avoid spending paid credits. Wait for a quota reset, or refresh this account’s usage in Settings > Subscriptions after using a reset card.'
@@ -393,12 +376,9 @@ export class PoolAdapter extends LlmAdapter {
       : eligible.find(member =>
         memberKey(member.provider, member.account, member.model) === this.sticky.get(stickyKey(poolId, sessionId)))
     if (this.options.strategy === 'priority') {
-      return preferAccount(
-        stickyMember === undefined
-          ? eligible
-          : [stickyMember, ...eligible.filter(member => member !== stickyMember)],
-        preferred,
-      )
+      return stickyMember === undefined
+        ? eligible
+        : [stickyMember, ...eligible.filter(member => member !== stickyMember)]
     }
     const scored = eligible.filter(member => quotas.get(member)?.available === true)
     const quotaFull = eligible.filter(member => quotas.get(member)?.available === false)
@@ -416,8 +396,7 @@ export class PoolAdapter extends LlmAdapter {
         scored.unshift(stickyMember)
       }
     }
-    // The choice leads its class; a near-full account still yields to a usable one.
-    return [...preferAccount(scored, preferred), ...preferAccount(quotaFull, preferred)]
+    return [...scored, ...quotaFull]
   }
 
   /** Pin the serving member to the session (with bounded memory). */

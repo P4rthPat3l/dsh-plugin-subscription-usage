@@ -7,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { LlmRuntime } from '@deepseek-ai/dsh-llm'
 import { AntigravityAdapter } from '../src/providers/antigravity.js'
 import { AccountTokenManager } from '../src/providers/accounts.js'
-import { AccountPreferencesAdapter } from '../src/providers/account-preferences.js'
+import { AccountPreferencesAdapter, accountModelId } from '../src/providers/account-preferences.js'
 import { ProviderSettingsStore } from '../src/provider-settings.js'
 import { accountCatalogStore, catalogStore } from '../src/providers/catalog-store.js'
 import { CodexAdapter } from '../src/providers/codex.js'
@@ -72,7 +72,9 @@ test('native registry can list and resolve cached account models before a stalle
     release()
     for (let i = 0; i < 100 && changed < 2; i++) await pause(5)
     assert.equal(changed, 2, 'changed background catalogs notify the registered menu')
-    assert.deepEqual((await route.listModels('antigravity')).map(model => model.id), ['gemini-new'])
+    assert.deepEqual((await route.listModels('antigravity')).map(model => model.id), [
+      'gemini-new', accountModelId('a', 'gemini-new'), accountModelId('b', 'gemini-new'),
+    ])
     entries.clear()
     assert.deepEqual(await route.listModels('antigravity'), [], 'logged-out accounts cannot use persisted catalogs')
   } finally {

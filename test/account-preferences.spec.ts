@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { LlmAdapter, LlmError, LlmRuntime, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import { Context } from '@deepseek-ai/cordis'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import { AccountPreferencesAdapter, accountModelId, parseAccountModelId, accountAllowsPool } from '../src/providers/account-preferences.js'
+import { AccountPreferencesAdapter, ACCOUNT_MODEL_PREFIX, accountModelId, parseAccountModelId, accountAllowsPool } from '../src/providers/account-preferences.js'
 import { ProviderSettingsStore, validatePreferences } from '../src/provider-settings.js'
 import { PoolAdapter } from '../src/providers/pool.js'
 import { PoolHealthRegistry } from '../src/providers/pool-health.js'
@@ -108,12 +108,14 @@ test('model display names decorate list and resolution without changing routing 
     const id = accountModelId('a', 'm:/模型')
     const models = await route.listModels('codex')
     assert.equal(models.find(m => m.id === 'm:/模型')?.name, '主力模型')
-    assert.equal(models.find(m => m.id === id)?.name, '主账号 · 主力模型')
+    assert.equal(models.find(m => m.id === id)?.name, '主力模型')
+    assert.equal(models.find(m => m.id === id)?.badge?.text, '主账号')
     const resolved = await route.resolveModel('codex', 'm:/模型')
     assert.equal(resolved.name, '主力模型')
     assert.equal(resolved.id, 'm:/模型')
     assert.equal(resolved.context?.contextWindow, 100)
-    assert.equal((await route.resolveModel('codex', id)).name, '主账号 · 主力模型')
+    assert.equal((await route.resolveModel('codex', id)).name, '主力模型')
+    assert.equal((await route.resolveModel('codex', id)).badge?.text, '主账号')
     await consume(route, id)
     assert.ok(raw.calls.includes('stream:a:m:/模型'))
     assert.equal((await raw.listOwnModels('codex'))[0].name, 'Model')
@@ -147,7 +149,8 @@ test('independent entries use stable IDs, raw account capabilities and no defaul
     const id = accountModelId('a:/账户', 'm:/模型')
     assert.deepEqual(parseAccountModelId(id), { account: 'a:/账户', model: 'm:/模型' })
     await settings.set('codex', { accounts: { 'a:/账户': { alias: 'Work', independentEntry: true, poolEnabled: false, poolModels: [] } } })
-    assert.equal((await route.listModels('codex')).find(model => model.id === id)?.name, 'Work · Model')
+    assert.equal((await route.listModels('codex')).find(model => model.id === id)?.badge?.text, 'Work')
+    assert.equal((await route.listModels('codex')).find(model => model.id === id)?.name, 'Model')
     assert.equal((await route.resolveModel('codex', id)).context?.contextWindow, 100)
     await consume(route, id)
     assert.ok(raw.calls.includes('stream:a:/账户:m:/模型'))
@@ -169,24 +172,61 @@ test('independent entries use stable IDs, raw account capabilities and no defaul
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
-test('the chosen account leads direct routes and yields when it cannot serve the model', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'account-preferred-'))
+test('several accounts list each account model in the picker by default', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'account-picker-'))
   try {
     const settings = new ProviderSettingsStore(join(dir, 'settings.json'))
     const raw = new Raw()
-    const route = new AccountPreferencesAdapter({ provider: 'codex', adapter: raw,
-      settings, accounts: async () => ['a', 'b'].map(key => ({ key, label: key })), pool: () => undefined })
-    await settings.set('codex', { preferredAccount: 'b' })
-    await consume(route, 'm:/模型')
-    assert.deepEqual(raw.calls.filter(call => call.startsWith('stream:')), ['stream:b:m:/模型'])
-    raw.calls = []
-    await settings.set('codex', { preferredAccount: 'a' })
-    await consume(route, 'exclusive')
-    assert.deepEqual(raw.calls.filter(call => call.startsWith('stream:')), ['stream:b:exclusive'], 'only account b lists it')
-    raw.calls = []
-    await settings.setPreferredAccount('codex', undefined)
-    await consume(route, 'm:/模型')
-    assert.deepEqual(raw.calls.filter(call => call.startsWith('stream:')), ['stream:a:m:/模型'])
+    const route = new AccountPreferencesAdapter({ provider: 'codex', adapter: raw, settings,
+      accounts: async () => [{ key: 'a', label: 'work@example.com' }, { key: 'b', label: 'home@example.com' }], pool: () => undefined })
+    const models = await route.listModels('codex')
+    assert.deepEqual(
+      models.map(model => model.id).filter(id => id.startsWith(ACCOUNT_MODEL_PREFIX)).sort(),
+      [accountModelId('a', 'm:/模型'), accountModelId('b', 'm:/模型'), accountModelId('b', 'exclusive')].sort(),
+    )
+    assert.deepEqual(models.find(model => model.id === 'm:/模型')?.badge?.text, { en: 'Automatic', zh: '自动' })
+    const work = models.find(model => model.id === accountModelId('a', 'm:/模型'))
+    assert.equal(work?.name, 'Model')
+    assert.equal(work?.badge?.text, 'work@example.com')
+    await consume(route, accountModelId('b', 'exclusive'))
+    assert.deepEqual(raw.calls.filter(call => call.startsWith('stream:')), ['stream:b:exclusive'], 'the pinned account serves alone')
+    await settings.set('codex', { accounts: { a: { poolEnabled: false }, b: { poolEnabled: false } } })
+    const withoutPool = (await route.listModels('codex')).map(model => model.id)
+    assert.equal(withoutPool.includes('m:/模型'), false, 'the automatic row disappears without a pool')
+    assert.ok(withoutPool.includes(accountModelId('a', 'm:/模型')))
+    assert.ok(withoutPool.includes(accountModelId('b', 'm:/模型')))
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('one account lists only the pooled row unless the account entries are enabled', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'account-picker-single-'))
+  try {
+    const settings = new ProviderSettingsStore(join(dir, 'settings.json'))
+    const raw = new Raw()
+    const route = new AccountPreferencesAdapter({ provider: 'codex', adapter: raw, settings,
+      accounts: async () => [{ key: 'a', label: 'A' }], pool: () => undefined })
+    const pooled = await route.listModels('codex')
+    assert.deepEqual(pooled.map(model => model.id), ['m:/模型'])
+    assert.equal(pooled[0]?.badge, undefined)
+    await settings.set('codex', { accounts: { a: { independentEntry: true } } })
+    assert.equal((await route.listModels('codex')).find(model => model.id === accountModelId('a', 'm:/模型'))?.badge?.text, 'A')
+    await consume(route, accountModelId('a', 'm:/模型'))
+    assert.ok(raw.calls.includes('stream:a:m:/模型'))
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('an account hidden from the picker is not listed and cannot serve its saved entry', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'account-picker-hidden-'))
+  try {
+    const settings = new ProviderSettingsStore(join(dir, 'settings.json'))
+    const raw = new Raw()
+    const route = new AccountPreferencesAdapter({ provider: 'codex', adapter: raw, settings,
+      accounts: async () => [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], pool: () => undefined })
+    await settings.set('codex', { accounts: { b: { independentEntry: false } } })
+    const ids = (await route.listModels('codex')).map(model => model.id)
+    assert.ok(ids.includes(accountModelId('a', 'm:/模型')))
+    assert.equal(ids.includes(accountModelId('b', 'm:/模型')), false)
+    await assert.rejects(consume(route, accountModelId('b', 'm:/模型')), /unavailable/)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
@@ -200,7 +240,7 @@ test('singleton and explicit families/tiers enforce account and model exclusion 
     const route = new AccountPreferencesAdapter({ provider: 'codex', adapter: raw, settings, accounts: async () => accounts, pool: () => pool })
     await settings.set('codex', { accounts: { a: { poolModels: [] } } })
     await assert.rejects(consume(route, 'm:/模型'), /No eligible/)
-    pool = new PoolAdapter({ adapters: { codex: route.poolMember() }, health: new PoolHealthRegistry(), usage: new PoolUsageTracker(() => undefined), strategy: 'priority', switchMargin: 2, defaultAccount: async () => 'a', preferredAccount: () => undefined, families: async () => new Map([['codex/m:/模型', { members: [{ provider: 'codex', account: 'a', model: 'm:/模型' }] }]]), tiers: { tier: [{ provider: 'codex', model: 'm:/模型' }] }, onWarn: () => {} })
+    pool = new PoolAdapter({ adapters: { codex: route.poolMember() }, health: new PoolHealthRegistry(), usage: new PoolUsageTracker(() => undefined), strategy: 'priority', switchMargin: 2, defaultAccount: async () => 'a', families: async () => new Map([['codex/m:/模型', { members: [{ provider: 'codex', account: 'a', model: 'm:/模型' }] }]]), tiers: { tier: [{ provider: 'codex', model: 'm:/模型' }] }, onWarn: () => {} })
     for (const id of ['m:/模型', 'tier']) {
       await assert.rejects(consume(route, id))
       await assert.rejects(route.resolveModel('codex', id), /no usable member/)
@@ -212,7 +252,7 @@ test('singleton and explicit families/tiers enforce account and model exclusion 
     assert.ok(raw.calls.includes('stream:a:m:/模型'))
     accounts = [...accounts, { key: 'b', label: 'B' }]
     await settings.set('codex', { accounts: { a: { poolEnabled: false } } })
-    pool = new PoolAdapter({ adapters: { codex: route.poolMember() }, health: new PoolHealthRegistry(), usage: new PoolUsageTracker(() => undefined), strategy: 'priority', switchMargin: 2, defaultAccount: async () => 'a', preferredAccount: () => undefined, families: async () => new Map(), tiers: { mixed: [{ provider: 'codex', account: 'a', model: 'm:/模型' }, { provider: 'codex', account: 'b', model: 'm:/模型' }] }, onWarn: () => {} })
+    pool = new PoolAdapter({ adapters: { codex: route.poolMember() }, health: new PoolHealthRegistry(), usage: new PoolUsageTracker(() => undefined), strategy: 'priority', switchMargin: 2, defaultAccount: async () => 'a', families: async () => new Map(), tiers: { mixed: [{ provider: 'codex', account: 'a', model: 'm:/模型' }, { provider: 'codex', account: 'b', model: 'm:/模型' }] }, onWarn: () => {} })
     assert.equal((await route.resolveModel('codex', 'mixed')).context?.contextWindow, 200)
     await consume(route, 'mixed')
     assert.ok(raw.calls.includes('stream:b:m:/模型'))

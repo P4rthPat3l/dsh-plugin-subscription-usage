@@ -59,7 +59,7 @@ UI reference: [design/usage-draft.html](../../design/usage-draft.html), draft v3
 - Provider card body, Models footer options, composer gauge and popover, new-session gauge, pace notices.
 - Live usage from response headers, refresh policy, and a server-side record of the serving account per session.
 - The Codex context window note and override in Manage: see [FEAT-006](FEAT-006-codex-context-window-override.md).
-- The account selector that chooses which signed-in account routing tries first: see [FEAT-007](FEAT-007-preferred-account-routing.md).
+- The composer model picker lists each account's models, tagged with the account, when a provider has several accounts: see [FEAT-007](FEAT-007-account-models-in-picker.md).
 
 **Excluded**
 
@@ -82,7 +82,7 @@ UI reference: [design/usage-draft.html](../../design/usage-draft.html), draft v3
 
 1. The user opens Settings, Models. Each enabled subscription provider is a row below the host providers.
 2. A signed-out row shows **Sign in**. Browser OAuth shows a progress strip with a paste fallback, and Copilot shows the device code.
-3. A signed-in row shows the active account in full. Other accounts fold into one summary row. With two or more accounts, the footer's Account selector chooses the account routing tries first, or Automatic to let the pool choose.
+3. A signed-in row shows the active account in full. Other accounts fold into one summary row. With two or more accounts, the composer model picker also lists each account's models tagged with the account, so each chat can use a different account.
 4. **Manage** opens Accounts, Models and Tools tabs inline.
 5. The user sends a prompt. The reply's headers update the meters without a usage call.
 6. The composer gauge shows meters for the current model's provider, then any pinned providers. It keeps one row: when the dock has no room for every window, each provider shows only the window that needs attention most, then the first provider alone, then the meter icon, and the popover still lists everything. When none of those reports usage, the gauge shows a meter icon instead. Clicking either opens the popover.
@@ -181,8 +181,7 @@ Upstream files changed for this feature: each adapter in `src/providers/{codex,c
 | Client | Preferences over `configForms` | `src/client/prefs.ts` | Current |
 | Client | Meters, labels, times | `src/client/meter.tsx`, `src/client/styles.ts` | Current |
 | Client | Provider card with sign-in and Manage | `src/client/ProviderCard.tsx` | Current |
-| Host | Preferred account preference, and pool and direct-route ordering | `src/provider-settings.ts`, `src/providers/pool.ts`, `src/providers/account-preferences.ts` | Current; see [FEAT-007](FEAT-007-preferred-account-routing.md) |
-| Client | Account selector; the active account follows the choice | `src/client/ProviderCard.tsx`, `src/client/store.ts` | Current; see [FEAT-007](FEAT-007-preferred-account-routing.md) |
+| Host | Per-account picker entries, account badges, and exact-account routing | `src/providers/account-preferences.ts` | Current; see [FEAT-007](FEAT-007-account-models-in-picker.md) |
 | Client | Gauge and popover; the gauge measures its flex box and steps down through four details that fit | `src/client/Gauge.tsx` | Current |
 | Client | Models footer: gauge mode, pins, Left and Used, pace warnings, proxy | `src/client/Footer.tsx` | Current |
 | Client | Pace notice | `src/client/Notice.tsx` | Current |

@@ -139,11 +139,9 @@ export class SubscriptionsStore {
   }
 }
 
-/** The account a provider is using now: the chosen one, the one that served last, else the default, else the first. */
+/** The account a provider is using now: the one that served last, else the default, else the first. */
 export function activeAccountKey(status: ProviderStatus | undefined): string | undefined {
   if (status === undefined || status.accounts.length === 0) return undefined
-  const preferred = status.preferredAccount
-  if (preferred !== undefined && status.accounts.some(a => a.key === preferred)) return preferred
   const served = status.servingAccount
   if (served !== undefined && status.accounts.some(a => a.key === served)) return served
   return (status.accounts.find(a => a.isDefault) ?? status.accounts[0])?.key

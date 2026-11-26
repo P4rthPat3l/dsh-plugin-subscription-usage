@@ -93,7 +93,10 @@ test('main speed and per-model subagent defaults stay independent through RPC, r
     await host.stream('child', undefined, 'plain-model')
     await host.stream('child', 'priority', accountModelId('a', 'fast-model'))
     assert.deepEqual(await host.call('speed', { sessionId: 'child', model: accountModelId('a', 'fast-model') }), {
-      ok: true, value: { tier: 'fast', fastModels: ['fast-model', accountModelId('a', 'fast-model')] },
+      ok: true, value: {
+        tier: 'fast',
+        fastModels: ['fast-model', accountModelId('a', 'fast-model'), accountModelId('b', 'fast-model')],
+      },
     })
     assert.equal((await host.call('speed', { sessionId: 'child', model: 1 })).ok, false)
     const catalog = await host.call('providerSettings', { provider: 'codex' })

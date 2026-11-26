@@ -62,7 +62,7 @@ test('pool canonicalizes legacy aliases before deduplication', async () => {
   const pool = new PoolAdapter({
     adapters: { codex: adapter }, health: new PoolHealthRegistry(),
     usage: new PoolUsageTracker(() => undefined), strategy: 'priority', switchMargin: 2,
-    defaultAccount: async () => 'canonical', preferredAccount: () => undefined,
+    defaultAccount: async () => 'canonical',
     resolveAccount: async (_provider, account) => account === 'legacy' ? 'canonical' : account,
     families: async () => new Map([[poolKey('codex', 'm'), { members: [
       { provider: 'codex', model: 'm', account: 'legacy' },
@@ -83,7 +83,7 @@ test('pool context intersects each account and each model, including same-provid
   const pool = new PoolAdapter({
     adapters: { codex: adapter }, health: new PoolHealthRegistry(),
     usage: new PoolUsageTracker(() => undefined), strategy: 'priority', switchMargin: 2,
-    defaultAccount: async () => 'large', preferredAccount: () => undefined, onWarn: () => {},
+    defaultAccount: async () => 'large', onWarn: () => {},
     families: async () => new Map([[poolKey('codex', 'm'), { members: [
       { provider: 'codex', model: 'm', account: 'large' },
       { provider: 'codex', model: 'm', account: 'small' },
@@ -187,7 +187,6 @@ function makePool(
     families?: Map<string, PoolDefinition>
     tiers?: Record<string, PoolMemberRef[]>
     defaultAccount?: string
-    preferredAccount?: string
     familiesFn?: () => Promise<Map<string, PoolDefinition>>
   } = {},
 ): PoolHarness {
@@ -201,7 +200,6 @@ function makePool(
     strategy: options.strategy ?? 'priority',
     switchMargin: options.switchMargin ?? 2,
     defaultAccount: () => Promise.resolve(options.defaultAccount ?? 'a1'),
-    preferredAccount: () => options.preferredAccount,
     families: options.familiesFn ?? (() => Promise.resolve(options.families ?? freshAccounts())),
     tiers: options.tiers ?? {},
     onWarn: message => { warnings.push(message) },
@@ -559,54 +557,6 @@ for (const strategy of ['priority', 'quota_aware', 'quota_normalized'] as const)
     assert.equal(codex.accounts.at(-1), 'a1')
   })
 }
-
-test('the user\'s chosen account leads the pool under both strategies', async () => {
-  for (const strategy of ['priority', 'quota_aware'] as const) {
-    const codex = new FakeAdapter((_options, account) => serveOk(account))
-    // Both the member order and the quota urgency point at a2 without the choice.
-    const family = new Map<string, PoolDefinition>([[poolKey('codex', 'm'), { members: [
-      { provider: 'codex', account: 'a2', model: 'm' },
-      { provider: 'codex', account: 'a1', model: 'm' },
-    ] }]])
-    const { pool } = makePool({ codex }, { strategy, preferredAccount: 'a1', families: family, usage: usageFetchers({
-      'codex/a1': windowUsage(0, 100 * 60_000),
-      'codex/a2': windowUsage(0, 10 * 60_000),
-    }) })
-    await collect(pool.stream({ ...OPTIONS, sessionId: SessionId(`preferred-${strategy}`) }))
-    assert.deepEqual(codex.accounts, ['a1'], strategy)
-  }
-})
-
-test('a changed choice overrides the session\'s sticky account', async () => {
-  const settings: { preferredAccount?: string } = { preferredAccount: 'a2' }
-  const codex = new FakeAdapter((_options, account) => serveOk(account))
-  const { pool } = makePool({ codex }, settings)
-  const options = { ...OPTIONS, sessionId: SessionId('changed-choice') }
-  await collect(pool.stream(options))
-  assert.deepEqual(codex.accounts, ['a2'])
-  settings.preferredAccount = 'a1'
-  await collect(pool.stream(options))
-  assert.deepEqual(codex.accounts, ['a2', 'a1'])
-})
-
-test('the chosen account still fails over before any output', async () => {
-  const codex = new FakeAdapter((_options, account) => account === 'a2'
-    ? serveFail(new LlmError('offline', 'TRANSPORT')) : serveOk(account))
-  const { pool } = makePool({ codex }, { preferredAccount: 'a2' })
-  const chunks = await collect(pool.stream(OPTIONS))
-  assert.deepEqual(codex.accounts, ['a2', 'a1'])
-  assert.equal(chunks.at(-1)?.type, 'finish')
-})
-
-test('a near-full chosen account yields to a usable one', async () => {
-  const codex = new FakeAdapter((_options, account) => serveOk(account))
-  const { pool } = makePool({ codex }, { strategy: 'quota_aware', preferredAccount: 'a1', usage: usageFetchers({
-    'codex/a1': windowUsage(96, 60_000),
-    'codex/a2': windowUsage(10, 60_000),
-  }) })
-  await collect(pool.stream(OPTIONS))
-  assert.deepEqual(codex.accounts, ['a2'])
-})
 
 test('quota_aware: near-full accounts rank by remaining quota rather than pool order', async () => {
   const codex = new FakeAdapter((_options, account) => serveOk(account))

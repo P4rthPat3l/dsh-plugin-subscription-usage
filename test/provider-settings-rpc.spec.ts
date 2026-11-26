@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { LlmRuntime, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { Context } from '@deepseek-ai/cordis'
 import type { AccountAwareAdapter } from '../src/providers/accounts.js'
+import { accountModelId } from '../src/providers/account-preferences.js'
 import { CodexAdapter } from '../src/providers/codex.js'
 import { saveAccountSession } from '../src/auth/store.js'
 import * as plugin from '../src/index.js'
@@ -45,16 +46,6 @@ test('provider settings RPC edits picker visibility without losing the editor ca
     assert.deepEqual(llm.listProviders(), [{ id: 'codex', name: 'ChatGPT (Codex)' }, { id: 'grok', name: 'Grok (Subscription)' }])
     await saveAccountSession('codex', 'account', { accessToken: 'token', refreshToken: 'refresh', expiresAt: Date.now() + 3600_000, accountId: 'account', idToken: '' })
     const call = (endpoint: string, payload: unknown) => connection.handler(endpoint, payload, new AbortController().signal)
-    // The row's account selector writes and clears the preference routing reads.
-    assert.equal((await call('setPreferredAccount', { provider: 'codex', account: 'account' })).ok, true)
-    const chosen = await call('status', {})
-    assert.ok(chosen.ok)
-    assert.equal((chosen.value as { providers: { codex: { preferredAccount?: string } } }).providers.codex.preferredAccount, 'account')
-    assert.equal((await call('setPreferredAccount', { provider: 'codex', account: 'missing' })).ok, false)
-    assert.equal((await call('setPreferredAccount', { provider: 'codex' })).ok, true)
-    const clearedChoice = await call('status', {})
-    assert.ok(clearedChoice.ok)
-    assert.equal((clearedChoice.value as { providers: { codex: { preferredAccount?: string } } }).providers.codex.preferredAccount, undefined)
     assert.equal((await call('setProviderSettings', { provider: 'codex', settings: { visibleModels: ['m1'], contextWindows: { m1: 872_000 }, tools: { image_generate: false, web_search: false } } })).ok, true)
     assert.deepEqual((await adapters.get('codex')!.listModels('codex')).map(model => model.id), ['m1'])
     assert.equal((await adapters.get('codex')!.resolveModel('codex', 'm2')).id, 'm2')
@@ -158,7 +149,10 @@ test('Antigravity registers the real multi-account adapter with provider setting
     assert.deepEqual(llm.listProviders(), [{ id: 'antigravity', name: 'Google Antigravity' }])
     assert.deepEqual((await listAccounts('antigravity')).map(entry => entry.key), ['alice', 'bob'])
     const adapter = adapters.get('antigravity')!
-    assert.deepEqual((await adapter.listModels('antigravity')).map(model => model.id), ['m1', 'm2'])
+    assert.deepEqual((await adapter.listModels('antigravity')).map(model => model.id), [
+      'm1', accountModelId('alice', 'm1'), 'm2', accountModelId('alice', 'm2'),
+      accountModelId('bob', 'm1'), accountModelId('bob', 'm2'),
+    ])
     const call = (endpoint: string, payload: unknown) => connection.handler(endpoint, payload, new AbortController().signal)
     const catalog = await call('providerSettings', { provider: 'antigravity', force: true })
     assert.ok(catalog.ok)
@@ -167,7 +161,9 @@ test('Antigravity registers the real multi-account adapter with provider setting
     assert.deepEqual((catalog.value as { accounts: unknown[] }).accounts, ['alice', 'bob'].map(key => ({ key, label: key, models: [{ id: 'm1', name: 'm1' }, { id: 'm2', name: 'm2' }] })))
     assert.equal((await call('setProviderSettings', { provider: 'antigravity', settings: { displayName: 'Qwen', visibleModels: ['m2'] } })).ok, true)
     assert.deepEqual(llm.listProviders(), [{ id: 'antigravity', name: 'Qwen' }])
-    assert.deepEqual((await adapter.listModels('antigravity')).map(model => model.id), ['m2'])
+    assert.deepEqual((await adapter.listModels('antigravity')).map(model => model.id), [
+      'm2', accountModelId('alice', 'm2'), accountModelId('bob', 'm2'),
+    ])
     // Status carries local visibility without fetching a catalog. Closing the
     // manager refreshes status, so the usage panel can re-filter cached quotas.
     const originalList = adapter.listOwnModels
