@@ -40,7 +40,7 @@ export const SUBSCRIPTIONS_AUTH_PREFIX = 'subscriptions-auth.'
  */
 export const SUBSCRIPTIONS_AUTH_ENDPOINTS = [
   'providerSettings', 'setProviderSettings',
-  'status', 'login', 'manual', 'cancel', 'logout', 'setDefault', 'usage',
+  'status', 'login', 'manual', 'cancel', 'logout', 'setDefault', 'setPreferredAccount', 'usage',
   'image', 'video', 'prepareReset', 'consumeReset',
   'speed', 'setSpeed',
   'proxyGet', 'proxySet', 'proxyTest',
@@ -111,6 +111,8 @@ export interface ProviderStatus {
   catalogSize?: number
   /** Saved picker visibility, attached by the status RPC from local preferences. */
   visibleModels?: string[]
+  /** The account routing tries first, when the user chose one. */
+  preferredAccount?: string
   displayName?: string
   /** Whether a login attempt is currently waiting for its code. */
   busy: boolean
@@ -170,6 +172,10 @@ export interface ProviderSettingsController {
   displayName?(provider: ProviderId): string | undefined
   /** Local picker selection, without triggering model discovery. */
   visibleModels?(provider: ProviderId): string[] | undefined
+  /** The account routing tries first, when the user chose one. */
+  preferredAccount?(provider: ProviderId): string | undefined
+  /** Set or clear that choice; the account must be a logged-in provider account. */
+  setPreferredAccount?(provider: ProviderId, account: string | undefined): Promise<void>
   /** Model count of the saved catalog, read from disk without discovery. */
   catalogSize?(provider: ProviderId): Promise<number | undefined>
   get(provider: ProviderId, force: boolean): Promise<unknown>
@@ -381,6 +387,11 @@ function readString(payload: unknown, field: string): string {
     throw new BadRequest(`payload.${field} must be a non-empty string`)
   }
   return value
+}
+
+/** Validate the `setPreferredAccount` payload; an absent account clears the choice. */
+function readOptionalAccount(payload: unknown): string | undefined {
+  return (payload as Record<string, unknown>).account === undefined ? undefined : readString(payload, 'account')
 }
 
 /** Validate the `setModelDefault` endpoint's payload. */
@@ -627,10 +638,12 @@ async function dispatch(
       return ok({ usageRevision: controller.usageRevision?.() ?? 0, keyProviders: keyViews, providers: Object.fromEntries([...keyEntries, ...credentialEntries, ...entries.map(([provider, status], index) => {
         const displayName = providerSettings?.displayName?.(provider)
         const visibleModels = providerSettings?.visibleModels?.(provider)
+        const preferred = providerSettings?.preferredAccount?.(provider)
         const catalogSize = sizes[index]
         return [provider, { ...status, shortName: PROVIDER_SHORT_NAMES[provider], metered: controller.hasUsage?.(provider) ?? false,
           ...(displayName ? { displayName } : {}),
           ...(visibleModels === undefined ? {} : { visibleModels }),
+          ...(preferred === undefined || !status.accounts.some(account => account.key === preferred) ? {} : { preferredAccount: preferred }),
           ...(catalogSize === undefined ? {} : { catalogSize }) }]
       })]) })
     }
@@ -654,6 +667,12 @@ async function dispatch(
     case 'setDefault': {
       const provider = readProvider(payload)
       await controller.setDefault(provider, readString(payload, 'account'))
+      return ok({ ok: true })
+    }
+    case 'setPreferredAccount': {
+      if (!providerSettings?.setPreferredAccount) throw new BadRequest('provider settings are unavailable')
+      const provider = readProvider(payload)
+      await providerSettings.setPreferredAccount(provider, readOptionalAccount(payload))
       return ok({ ok: true })
     }
     case 'usage': {

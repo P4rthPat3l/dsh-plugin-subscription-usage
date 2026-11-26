@@ -95,6 +95,11 @@ export const css = `
   background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); padding: 0 10px; font: inherit; font-size: 13px; }
 .dsm-select { height: 26px; border-radius: var(--dsw-radius-sm); border: .5px solid var(--dsw-alias-border-l3); background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; padding: 0 4px; max-width: 160px; }
+.dsm-ctx { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.dsm-ctx-input { box-sizing: border-box; width: 60px; height: 26px; border-radius: var(--dsw-radius-sm); border: .5px solid var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; padding: 0 6px; text-align: right;
+  -moz-appearance: textfield; appearance: textfield; }
+.dsm-ctx-input::-webkit-outer-spin-button, .dsm-ctx-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .dsm-panel-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 4px; }
 .dsm-panel-foot .dsm-card-error { margin-right: auto; }
 .dsm-seg { display: inline-flex; padding: 2px; border-radius: 7px; background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent); gap: 2px; flex: none; }

@@ -66,8 +66,16 @@ export class AccountPreferencesAdapter extends LlmAdapter {
       throw new LlmError(`Account route unavailable: ${this.options.provider}/${account}/${model}`, 'NO_ADAPTER')
     }
   }
+  /** The chosen account first, then the store's order (default first). */
+  private async orderedAccounts(signal?: AbortSignal): Promise<readonly { key: string; label: string }[]> {
+    const entries = await withAbortSignal(this.options.accounts, signal)
+    const preferred = this.options.settings.preferredAccount(this.options.provider)
+    if (preferred === undefined) return entries
+    const first = entries.filter(entry => entry.key === preferred)
+    return first.length === 0 ? entries : [...first, ...entries.filter(entry => entry.key !== preferred)]
+  }
   private async fallback(model: string, signal?: AbortSignal): Promise<string> {
-    for (const { key } of await withAbortSignal(this.options.accounts, signal)) {
+    for (const { key } of await this.orderedAccounts(signal)) {
       if (!accountAllowsPool(this.preference(key), model)) continue
       try { await this.requireAccount(key, model, false, signal); return key } catch { signal?.throwIfAborted() }
     }

@@ -54,6 +54,10 @@ export interface ProviderModelRow {
   id: string
   name: string
   contextWindow?: number
+  /** Codex only: the backend's default window, in tokens. */
+  defaultContextWindow?: number
+  /** Codex only: the ceiling the backend allows for a context override, in tokens. */
+  maxContextWindow?: number
   efforts: { id: string; name: string }[]
   configured?: string
 }
@@ -83,6 +87,7 @@ export interface Endpoints {
   cancel: [{ provider: ProviderId }, { ok: true }]
   logout: [{ provider: ProviderId; account: string }, { ok: true }]
   setDefault: [{ provider: ProviderId; account: string }, { ok: true }]
+  setPreferredAccount: [{ provider: ProviderId; account?: string }, { ok: true }]
   providerSettings: [{ provider: ProviderId; force?: boolean }, ProviderSettingsValue]
   setProviderSettings: [{ provider: ProviderId; settings: ProviderPreferences }, { ok: true }]
   setModelDefault: [{ provider: ProviderId; model: string; effort?: string }, { ok: true }]

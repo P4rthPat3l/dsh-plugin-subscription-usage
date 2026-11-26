@@ -1291,6 +1291,7 @@ export function apply(ctx: Context, config: Config): void {
       strategy: poolConfig?.strategy ?? 'quota_aware',
       switchMargin: poolConfig?.switchMargin ?? 2,
       defaultAccount: provider => accountTokens.get(provider)?.defaultAccount() ?? Promise.resolve(undefined),
+      preferredAccount: provider => preferences.preferredAccount(provider),
       resolveAccount: (provider, account) => accountTokens.get(provider)?.resolveAccount(account) ?? Promise.resolve(account),
       families,
       tiers: poolConfig?.tiers ?? {},
@@ -1454,6 +1455,17 @@ export function apply(ctx: Context, config: Config): void {
   }, modelDefaults, {
     displayName: provider => preferences.get(provider).displayName,
     visibleModels: provider => preferences.get(provider).visibleModels,
+    preferredAccount: provider => preferences.preferredAccount(provider),
+    async setPreferredAccount(provider, account) {
+      if (!adapters.has(provider)) throw new BadRequest(`provider ${provider} is not configured`)
+      if (account !== undefined) {
+        const accounts = await accountTokens.get(provider)?.list() ?? []
+        if (!accounts.some(entry => entry.key === account)) {
+          throw new BadRequest(`no ${provider} account "${account}" is logged in`)
+        }
+      }
+      await preferences.setPreferredAccount(provider, account)
+    },
     async catalogSize(provider) {
       if (!adapters.has(provider)) return undefined
       return (await catalogStore(provider).load())?.models.length
@@ -1582,7 +1594,8 @@ export function apply(ctx: Context, config: Config): void {
     for (const provider of PROVIDER_IDS) {
       if (!authController.hasUsage(provider)) continue
       const status = await authController.status(provider).catch(() => undefined)
-      const account = status?.accounts.find(entry => entry.key === status.servingAccount)
+      const account = status?.accounts.find(entry => entry.key === status.preferredAccount)
+        ?? status?.accounts.find(entry => entry.key === status.servingAccount)
         ?? status?.accounts.find(entry => entry.isDefault) ?? status?.accounts[0]
       if (account !== undefined) targets.push({ provider, key: account.key, label: account.account ?? account.key })
     }

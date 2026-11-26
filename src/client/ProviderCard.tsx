@@ -13,6 +13,7 @@ import { call, isMetered, isProviderId } from './rpc.js'
 import { splitAccounts, usageKey } from './store.js'
 import type { StoreSnapshot } from './store.js'
 import { Icon, shortDuration, shownWindows, tf, WindowRow } from './meter.js'
+import { clampContextWindows, contextK, contextLimits, parseContextK, parseContextOverride, setContextWindow } from './model-context.js'
 import type { T } from './meter.js'
 import { useNow } from './hooks.js'
 import { usePrefs, useStore } from './context.js'
@@ -83,6 +84,17 @@ function CardBody({ provider, store, prefs, rpc, t }: { provider: ProviderId } &
     await call(rpc, 'cancel', { provider }).catch(() => undefined)
     await store.refreshStatus()
   }
+  const chooseAccount = async (account: string | undefined): Promise<void> => {
+    setError(undefined)
+    try {
+      await call(rpc, 'setPreferredAccount', { provider, ...account === undefined ? {} : { account } })
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      // The selector renders the host's value, so re-read it either way.
+      await store.refreshStatus()
+    }
+  }
 
   if (status === undefined) {
     return snapshot.statusError === undefined ? null : <div className="dsm-sub"><span className="dsm-card-error">{snapshot.statusError}</span></div>
@@ -140,6 +152,7 @@ function CardBody({ provider, store, prefs, rpc, t }: { provider: ProviderId } &
         : (
           <div className="dsm-foot">
             <button type="button" className="dsm-btn" onClick={() => { setMode({ kind: 'manage' }) }}>{t('manage')}</button>
+            <AccountChoice t={t} status={status} onChange={account => { void chooseAccount(account) }} />
             <PickerCount t={t} status={status} />
           </div>
         )}
@@ -149,6 +162,29 @@ function CardBody({ provider, store, prefs, rpc, t }: { provider: ProviderId } &
 }
 
 const label = (account: AccountStatus): string => account.account ?? account.key
+
+/**
+ * The account that serves requests: Automatic lets the pool choose, a named
+ * account is tried first and the pool only fails over on limits. Hidden with
+ * one account, where there is nothing to choose.
+ * @internal Exported for tests only; the card footer owns the instance.
+ */
+export function AccountChoice({ t, status, onChange }: {
+  t: T; status: ProviderStatus; onChange: (account: string | undefined) => void
+}) {
+  if (status.accounts.length < 2) return null
+  return (
+    <>
+      <span className="dsm-muted">{t('accountChoice')}</span>
+      <select className="dsm-select" aria-label={t('accountChoice')} title={t('accountChoiceTitle')}
+        value={status.preferredAccount ?? ''}
+        onChange={event => { onChange(event.target.value === '' ? undefined : event.target.value) }}>
+        <option value="">{t('accountAutomatic')}</option>
+        {status.accounts.map(account => <option key={account.key} value={account.key}>{label(account)}</option>)}
+      </select>
+    </>
+  )
+}
 
 function usageOf(snapshot: StoreSnapshot, provider: UsageProviderId, account: string) {
   const entry = snapshot.usage.get(usageKey(provider, account))
@@ -320,7 +356,7 @@ function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
     setSaving(true)
     setError(undefined)
     try {
-      await call(rpc, 'setProviderSettings', { provider, settings: draft })
+      await call(rpc, 'setProviderSettings', { provider, settings: clampContextWindows(draft, loaded.models) })
       for (const [model, effort] of Object.entries(efforts)) {
         await call(rpc, 'setModelDefault', { provider, model, ...effort === undefined ? {} : { effort } })
       }
@@ -343,6 +379,9 @@ function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
       else next.visibleModels = ids
       return next
     })
+  }
+  const setContext = (model: string, tokens: number | undefined): void => {
+    setDraft(current => current === undefined ? current : setContextWindow(current, model, tokens))
   }
   const accountPrefs = draft?.accounts ?? {}
   const setPool = (account: string, enabled: boolean): void => {
@@ -425,14 +464,17 @@ function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
             {shown.map(model => (
               <ModelRow key={model.id} t={t} model={model} on={visible.has(model.id)}
                 effort={model.id in efforts ? efforts[model.id] : model.configured}
+                context={draft?.contextWindows?.[model.id]}
                 onToggle={() => {
                   const next = new Set(visible)
                   if (next.has(model.id)) next.delete(model.id); else next.add(model.id)
                   setVisible(allIds.filter(id => next.has(id)))
                 }}
-                onEffort={effort => { setEfforts(current => ({ ...current, [model.id]: effort })) }} />
+                onEffort={effort => { setEfforts(current => ({ ...current, [model.id]: effort })) }}
+                onContext={tokens => { setContext(model.id, tokens) }} />
             ))}
           </div>
+          {models.some(model => contextLimits(model) !== undefined) ? <span className="dsm-note">{t('contextOverrideNote')}</span> : null}
           <span className="dsm-note">{tf(t, 'pickerCount', { visible: visible.size, total: models.length })}</span>
         </>
       ) : null}
@@ -459,16 +501,33 @@ function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
   )
 }
 
-function ModelRow({ t, model, on, effort, onToggle, onEffort }: {
-  t: T; model: ProviderModelRow; on: boolean; effort: string | undefined; onToggle: () => void; onEffort: (effort: string | undefined) => void
+/** @internal Exported for tests only; the Manage panel owns the instance. */
+export function ModelRow({ t, model, on, effort, context, onToggle, onEffort, onContext }: {
+  t: T; model: ProviderModelRow; on: boolean; effort: string | undefined; context: number | undefined
+  onToggle: () => void; onEffort: (effort: string | undefined) => void; onContext: (tokens: number | undefined) => void
 }) {
+  const limits = contextLimits(model)
+  const note = limits === undefined
+    ? (model.contextWindow === undefined ? undefined : `${contextK(model.contextWindow)}K`)
+    : tf(t, 'contextDefaultMax', { default: contextK(limits.default), max: contextK(limits.max) })
   return (
     <div className="dsm-row">
       <button type="button" role="switch" className="dsm-switch" aria-checked={on} aria-label={tf(t, 'showInPicker', { model: model.id })} onClick={onToggle} />
       <span className="dsm-grow">
         <span className="dsm-ellipsis dsm-num">{model.id}</span>
-        {model.contextWindow === undefined ? null : <span className="dsm-note">{Math.round(model.contextWindow / 1000)}K</span>}
+        {note === undefined ? null : <span className="dsm-note">{note}</span>}
       </span>
+      {limits === undefined ? null : (
+        <span className="dsm-ctx">
+          <input className="dsm-ctx-input" type="number" inputMode="numeric" min={1} max={contextK(limits.max)} step={1}
+            aria-label={tf(t, 'contextOverrideFor', { model: model.id })}
+            placeholder={String(contextK(limits.default))}
+            value={context === undefined ? '' : String(contextK(context))}
+            onChange={event => { onContext(parseContextK(event.target.value)) }}
+            onBlur={event => { onContext(parseContextOverride(event.target.value, limits.max)) }} />
+          <span className="dsm-note">K</span>
+        </span>
+      )}
       {model.efforts.length === 0 ? null : (
         <select className="dsm-select" aria-label={tf(t, 'effortFor', { model: model.id })} value={effort ?? ''}
           onChange={event => { onEffort(event.target.value === '' ? undefined : event.target.value) }}>

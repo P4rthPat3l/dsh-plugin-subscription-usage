@@ -79,6 +79,8 @@ export interface ProviderPreferences {
   displayName?: string
   modelDisplayNames?: Record<string, string>
   accounts?: Record<string, AccountPreferences>
+  /** Account key routing tries first; absent lets the pool's strategy choose. */
+  preferredAccount?: string
   /** Absent follows discovery; an explicit selection hides newly discovered models. */
   visibleModels?: string[]
   contextWindows?: Record<string, number>
@@ -147,6 +149,12 @@ export function validatePreferences(provider: ProviderId, input: unknown): Provi
       }
       result.accounts[key] = parsed
     }
+  }
+  if (raw.preferredAccount !== undefined) {
+    if (typeof raw.preferredAccount !== 'string' || raw.preferredAccount.trim().length === 0) {
+      throw new Error('preferredAccount must be a non-empty account key')
+    }
+    result.preferredAccount = raw.preferredAccount.trim()
   }
   if (raw.visibleModels !== undefined) {
     if (!Array.isArray(raw.visibleModels) || raw.visibleModels.some(id => typeof id !== 'string' || !id.trim())) {
@@ -232,6 +240,11 @@ export class ProviderSettingsStore {
     return this.current.providers[provider]?.visibleModels?.includes(model) ?? true
   }
 
+  /** The account routing tries first for this provider, when the user chose one. */
+  preferredAccount(provider: ProviderId): string | undefined {
+    return this.current.providers[provider]?.preferredAccount
+  }
+
   modelName(provider: ProviderId, model: string, fallback: string): string {
     const names = this.current.providers[provider]?.modelDisplayNames
     return names && Object.hasOwn(names, model) ? names[model] : fallback
@@ -261,6 +274,14 @@ export class ProviderSettingsStore {
       if (revision.provider === provider) enabled = revision.tools[tool] !== false
     }
     return enabled
+  }
+
+  /** Set or clear the account routing tries first, keeping the other preferences. */
+  setPreferredAccount(provider: ProviderId, account: string | undefined): Promise<void> {
+    const preferences = this.get(provider)
+    if (account === undefined) delete preferences.preferredAccount
+    else preferences.preferredAccount = account
+    return this.set(provider, preferences)
   }
 
   set(provider: ProviderId, input: unknown): Promise<void> {

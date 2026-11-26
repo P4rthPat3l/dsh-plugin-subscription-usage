@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-subscription-usage",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "ChatGPT (Codex), Claude, Grok, GitHub Copilot and Google Antigravity subscriptions as rows on the DSH Models page, with pace-aware usage meters",
   "license": "MIT",
   "author": "Parth Patel <pp542004@gmail.com>",
@@ -61,6 +61,7 @@
   "scripts": {
     "build": "tsc && tsdown",
     "test": "tsc -p tsconfig.test.json && node --test \"lib-test/test/**/*.spec.js\"",
+    "webcheck": "node scripts/dsh-web-check.mjs",
     "prepare": "tsdown -c tsdown.prepare.config.ts"
   },
   "peerDependencies": {

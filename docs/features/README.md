@@ -7,3 +7,5 @@
 | [FEAT-003](FEAT-003-agent-usage-tool.md) | Agent usage tool (`subscription_usage`) | active | shipped_unverified | Parth Patel |
 | [FEAT-004](FEAT-004-claude-prompt-cache-lifetime.md) | Claude prompt cache lifetime policy | active | shipped_unverified | Parth Patel |
 | [FEAT-005](FEAT-005-opencode-go-usage.md) | OpenCode Go plan usage | active | shipped_unverified | Parth Patel |
+| [FEAT-006](FEAT-006-codex-context-window-override.md) | Codex context window override in Models | active | shipped_unverified | Parth Patel |
+| [FEAT-007](FEAT-007-preferred-account-routing.md) | Preferred account routing in Models | active | shipped_unverified | Parth Patel |

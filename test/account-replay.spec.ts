@@ -36,7 +36,7 @@ for (const mode of ['independent', 'pool'] as const) test(`${mode} routes retain
   await settings.set('antigravity', { accounts: { a: { independentEntry: true }, b: { independentEntry: true } } })
   let member = 'a'
   const pool = new PoolAdapter({ adapters: { antigravity: raw }, health: new PoolHealthRegistry(), usage: new PoolUsageTracker(() => undefined), strategy: 'priority', switchMargin: 2,
-    defaultAccount: async () => 'a', families: async () => new Map([[poolKey('antigravity', 'tier'), { members: [{ provider: 'antigravity', account: member, model }] }]]), tiers: {}, onWarn: () => {} })
+    defaultAccount: async () => 'a', preferredAccount: () => undefined, families: async () => new Map([[poolKey('antigravity', 'tier'), { members: [{ provider: 'antigravity', account: member, model }] }]]), tiers: {}, onWarn: () => {} })
   const route = new AccountPreferencesAdapter({ provider: 'antigravity', adapter: raw, settings, accounts: async () => ['a', 'b'].map(key => ({ key, label: key })), pool: () => mode === 'pool' ? pool : undefined })
   const llm = new LlmRuntime(new Context())
   const dispose = llm.registerAdapter(['antigravity'], route)

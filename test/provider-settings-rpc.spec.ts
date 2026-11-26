@@ -28,6 +28,10 @@ test('provider settings RPC edits picker visibility without losing the editor ca
   ctx.provide('connection', connection.connection)
   ctx.provide('tools', { register: (definition: { name: string }) => { tools.add(definition.name); return () => {} } })
   const originalResolve = CodexAdapter.prototype.resolveOwnModel
+  const originalContextLimits = CodexAdapter.prototype.contextLimits
+  CodexAdapter.prototype.contextLimits = async model => model === 'm1'
+    ? { default: 272_000, max: 872_000 }
+    : { default: 400_000, max: 400_000 }
   let unavailable = false
   CodexAdapter.prototype.resolveOwnModel = async (provider, model) => {
     if (unavailable && model === 'm2') throw new Error('capabilities unavailable')
@@ -41,16 +45,30 @@ test('provider settings RPC edits picker visibility without losing the editor ca
     assert.deepEqual(llm.listProviders(), [{ id: 'codex', name: 'ChatGPT (Codex)' }, { id: 'grok', name: 'Grok (Subscription)' }])
     await saveAccountSession('codex', 'account', { accessToken: 'token', refreshToken: 'refresh', expiresAt: Date.now() + 3600_000, accountId: 'account', idToken: '' })
     const call = (endpoint: string, payload: unknown) => connection.handler(endpoint, payload, new AbortController().signal)
-    assert.equal((await call('setProviderSettings', { provider: 'codex', settings: { visibleModels: ['m1'], tools: { image_generate: false, web_search: false } } })).ok, true)
+    // The row's account selector writes and clears the preference routing reads.
+    assert.equal((await call('setPreferredAccount', { provider: 'codex', account: 'account' })).ok, true)
+    const chosen = await call('status', {})
+    assert.ok(chosen.ok)
+    assert.equal((chosen.value as { providers: { codex: { preferredAccount?: string } } }).providers.codex.preferredAccount, 'account')
+    assert.equal((await call('setPreferredAccount', { provider: 'codex', account: 'missing' })).ok, false)
+    assert.equal((await call('setPreferredAccount', { provider: 'codex' })).ok, true)
+    const clearedChoice = await call('status', {})
+    assert.ok(clearedChoice.ok)
+    assert.equal((clearedChoice.value as { providers: { codex: { preferredAccount?: string } } }).providers.codex.preferredAccount, undefined)
+    assert.equal((await call('setProviderSettings', { provider: 'codex', settings: { visibleModels: ['m1'], contextWindows: { m1: 872_000 }, tools: { image_generate: false, web_search: false } } })).ok, true)
     assert.deepEqual((await adapters.get('codex')!.listModels('codex')).map(model => model.id), ['m1'])
     assert.equal((await adapters.get('codex')!.resolveModel('codex', 'm2')).id, 'm2')
     unavailable = true
     const catalog = await call('providerSettings', { provider: 'codex', force: true })
     assert.ok(catalog.ok)
     assert.deepEqual((catalog.value as { models: { id: string }[] }).models.map(model => model.id), ['m1', 'm2'])
-    const rows = (catalog.value as { models: { id: string; efforts: { id: string }[]; configured?: string }[] }).models
+    // AC-002: the row carries the backend default and ceiling, and the saved override comes back.
+    const rows = (catalog.value as { models: { id: string; efforts: { id: string }[]; configured?: string; defaultContextWindow?: number; maxContextWindow?: number }[] }).models
     assert.deepEqual(rows[0].efforts.map(effort => effort.id), ['high'])
     assert.deepEqual(rows[1].efforts, [])
+    assert.equal(rows[0].defaultContextWindow, 272_000)
+    assert.equal(rows[0].maxContextWindow, 872_000)
+    assert.equal((catalog.value as { settings: { contextWindows?: Record<string, number> } }).settings.contextWindows?.m1, 872_000)
     assert.equal((await call('setModelDefault', { provider: 'codex', model: 'm1', effort: 'high' })).ok, true)
     const updated = await call('providerSettings', { provider: 'codex' })
     assert.ok(updated.ok)
@@ -62,6 +80,9 @@ test('provider settings RPC edits picker visibility without losing the editor ca
     const names = { displayName: '我的 Codex', modelDisplayNames: { m1: '主力模型' },
       visibleModels: ['m1'], tools: { image_generate: false, web_search: false } }
     assert.equal((await call('setProviderSettings', { provider: 'codex', settings: names })).ok, true)
+    const cleared = await call('providerSettings', { provider: 'codex' })
+    assert.ok(cleared.ok)
+    assert.equal((cleared.value as { settings: { contextWindows?: Record<string, number> } }).settings.contextWindows, undefined)
     const status = await call('status', {})
     assert.ok(status.ok)
     assert.equal((status.value as { providers: { codex: { displayName?: string } } }).providers.codex.displayName, '我的 Codex')
@@ -100,6 +121,7 @@ test('provider settings RPC edits picker visibility without losing the editor ca
   } finally {
     await runtime.dispose()
     CodexAdapter.prototype.resolveOwnModel = originalResolve
+    CodexAdapter.prototype.contextLimits = originalContextLimits
     if (previous === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previous
     await rm(home, { recursive: true, force: true })
   }

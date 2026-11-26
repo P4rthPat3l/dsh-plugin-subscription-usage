@@ -45,7 +45,7 @@ export function currentNotice(t: T, snapshot: StoreSnapshot, now: number, dismis
     const status = snapshot.status?.providers[provider]
     if (status === undefined) continue
     for (const account of status.accounts) {
-      if (account.key !== status.servingAccount && !account.isDefault) continue
+      if (account.key !== status.preferredAccount && account.key !== status.servingAccount && !account.isDefault) continue
       const entry = snapshot.usage.get(usageKey(provider, account.key))
       if (entry?.kind !== 'ready') continue
       for (const window of entry.usage.windows ?? []) {

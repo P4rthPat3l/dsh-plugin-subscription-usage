@@ -44,6 +44,28 @@ test('the Claude prompt-cache TTL is a Claude-only preference that persists and 
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+test('the preferred account persists, clears, and keeps the other preferences', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'preferred-account-'))
+  try {
+    const store = new ProviderSettingsStore(join(dir, 'settings.json'))
+    assert.equal(store.preferredAccount('codex'), undefined)
+    await store.setPreferredAccount('codex', 'user-a')
+    assert.equal(store.preferredAccount('codex'), 'user-a')
+    assert.equal(new ProviderSettingsStore(store.path).preferredAccount('codex'), 'user-a', 'survives a reload')
+    await store.set('codex', { visibleModels: ['m1'] })
+    await store.setPreferredAccount('codex', 'user-b')
+    const kept = new ProviderSettingsStore(store.path).get('codex')
+    assert.deepEqual(kept.visibleModels, ['m1'], 'the selector keeps the rest of the preferences')
+    assert.equal(kept.preferredAccount, 'user-b')
+    await store.setPreferredAccount('codex', undefined)
+    assert.equal(new ProviderSettingsStore(store.path).preferredAccount('codex'), undefined)
+    for (const invalid of ['', '   ', 7, null, []]) {
+      assert.throws(() => validatePreferences('codex', { preferredAccount: invalid }), /preferredAccount/, `rejects ${JSON.stringify(invalid)}`)
+    }
+    assert.equal(validatePreferences('codex', { preferredAccount: '  user-c  ' }).preferredAccount, 'user-c')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 test('provider selections survive refresh-independent reloads and concurrent provider saves', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'provider-settings-'))
   try {
