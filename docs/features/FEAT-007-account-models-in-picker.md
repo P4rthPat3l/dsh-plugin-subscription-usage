@@ -54,11 +54,12 @@ related_features:
 | R-005 | One account lists no account rows unless `independentEntry: true` is set | `listModels` | `test/account-preferences.spec.ts` |
 | R-006 | `independentEntry: false` hides an account's rows and rejects its saved entry | `listModels`, `requireAccount` | `test/account-preferences.spec.ts` |
 | R-007 | Turning Pool off for every account removes the pooled row; the account rows remain | `listModels` | `test/account-preferences.spec.ts` |
+| R-008 | Rows for one model stay together, Automatic first and then accounts in sign-in order; model groups keep the provider's priority order | `listModels` | `test/account-preferences.spec.ts` |
 
 ## Flow
 
 1. The Host loads each signed-in account's catalog.
-2. With two or more accounts, the route lists the pooled model and one entry per account and model.
+2. With two or more accounts, the route groups the pooled model and one entry per account and model, so a model's rows stay adjacent even when accounts rank the model differently.
 3. The picker groups them under the provider; search filters by model name.
 4. Selecting an account row stores its `~account:` id and every later request in that chat uses that account.
 5. Selecting the plain row uses the pool, which may fail over to another account.
@@ -85,6 +86,7 @@ related_features:
 | ID | Risk | Impact | Mitigation |
 |---|---|---|---|
 | RISK-001 | A provider with many accounts and models shows many rows | The list is long | Search filters by model name; `independentEntry: false` hides an account |
+| RISK-004 | The search ranks by model name, so each account row for a model shares one score | The rows stay together; the group order follows the query score | The route keeps every account row of a model adjacent before the client ranks them |
 | RISK-002 | An account row does not fail over | A limited account fails that request | Pick the other account's row or the Automatic row |
 | RISK-003 | Only English and Chinese badge copy ships for Automatic | Other locales show English | Account labels are user data and stay as entered |
 

@@ -150,8 +150,8 @@ test('Antigravity registers the real multi-account adapter with provider setting
     assert.deepEqual((await listAccounts('antigravity')).map(entry => entry.key), ['alice', 'bob'])
     const adapter = adapters.get('antigravity')!
     assert.deepEqual((await adapter.listModels('antigravity')).map(model => model.id), [
-      'm1', accountModelId('alice', 'm1'), 'm2', accountModelId('alice', 'm2'),
-      accountModelId('bob', 'm1'), accountModelId('bob', 'm2'),
+      'm1', accountModelId('alice', 'm1'), accountModelId('bob', 'm1'),
+      'm2', accountModelId('alice', 'm2'), accountModelId('bob', 'm2'),
     ])
     const call = (endpoint: string, payload: unknown) => connection.handler(endpoint, payload, new AbortController().signal)
     const catalog = await call('providerSettings', { provider: 'antigravity', force: true })

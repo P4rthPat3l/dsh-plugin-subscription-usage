@@ -108,28 +108,45 @@ export class AccountPreferencesAdapter extends LlmAdapter {
     } })
   }
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    const result = new Map<string, LlmModelInfo>()
-    const catalogs = await Promise.all((await this.options.accounts()).map(async account => ({ ...account, models: await this.models(account.key).catch(() => []) })))
+    const catalogs = await Promise.all((await this.options.accounts()).map(async account => ({
+      ...account,
+      models: await this.models(account.key).catch(() => []),
+      preferences: this.preference(account.key),
+    })))
     const several = catalogs.length > 1
     // An absent preference follows the account count: sibling accounts are
     // listed separately so a chat can name the one it wants.
     const listed = new Set(catalogs
-      .filter(({ key }) => this.preference(key)?.independentEntry ?? several)
+      .filter(({ preferences }) => preferences?.independentEntry ?? several)
       .map(({ key }) => key))
     // Badge the pooled row only when account rows sit beside it.
     const automatic = several && listed.size > 0
-    for (const { key, label, models } of catalogs) {
-      const preferences = this.preference(key)
+    // One group per model id, so every account's rows for a model stay
+    // adjacent. Account catalogs carry their own priority for the same model,
+    // so sorting rows (not whole groups) used to split the group.
+    const groups = new Map<string, { pooled?: LlmModelInfo; rows: LlmModelInfo[] }>()
+    const groupOf = (id: string): { pooled?: LlmModelInfo; rows: LlmModelInfo[] } => {
+      let group = groups.get(id)
+      if (group === undefined) {
+        group = { rows: [] }
+        groups.set(id, group)
+      }
+      return group
+    }
+    for (const { key, label, models, preferences } of catalogs) {
       for (const model of models) {
         if (model.id.startsWith(ACCOUNT_MODEL_PREFIX)) continue
         if (!this.options.settings.visible(this.options.provider, model.id)) continue
-        if (accountAllowsPool(preferences, model.id) && !result.has(model.id)) {
-          result.set(model.id, automatic ? { ...model, badge: { text: AUTOMATIC_BADGE, tone: 'neutral' } } : model)
+        const allowsPool = accountAllowsPool(preferences, model.id)
+        if (!allowsPool && !listed.has(key)) continue
+        const group = groupOf(model.id)
+        if (allowsPool && group.pooled === undefined) {
+          group.pooled = automatic ? { ...model, badge: { text: AUTOMATIC_BADGE, tone: 'neutral' } } : model
         }
         if (listed.has(key)) {
-          const id = accountModelId(key, model.id)
-          result.set(id, {
-            ...model, id,
+          group.rows.push({
+            ...model,
+            id: accountModelId(key, model.id),
             name: this.options.settings.modelName(this.options.provider, model.id, model.name),
             badge: { text: preferences?.alias || label, tone: 'neutral' },
           })
@@ -138,12 +155,19 @@ export class AccountPreferencesAdapter extends LlmAdapter {
     }
     for (const model of await this.options.pool()?.modelsForProvider(this.options.provider) ?? []) {
       if (model.id.startsWith(ACCOUNT_MODEL_PREFIX) || !this.options.settings.visible(this.options.provider, model.id)) continue
-      try { await this.options.pool()!.resolveModel(provider, model.id); result.set(model.id, model) } catch { /* excluded tier */ }
+      try { await this.options.pool()!.resolveModel(provider, model.id); groupOf(model.id).pooled = model } catch { /* excluded tier */ }
     }
-    const priority = (model: LlmModelInfo): number => (model as LlmModelInfo & { priority?: number }).priority ?? Number.MAX_SAFE_INTEGER
-    return [...result.values()].map(model => ({ ...model,
-      name: this.options.settings.modelName(this.options.provider, model.id, model.name),
-    })).sort((left, right) => priority(left) - priority(right))
+    const priority = (model: LlmModelInfo | undefined): number =>
+      (model as (LlmModelInfo & { priority?: number }) | undefined)?.priority ?? Number.MAX_SAFE_INTEGER
+    return [...groups.values()]
+      .map(group => ({
+        order: priority(group.pooled ?? group.rows[0]),
+        rows: [...group.pooled === undefined ? [] : [group.pooled], ...group.rows],
+      }))
+      .sort((left, right) => left.order - right.order)
+      .flatMap(group => group.rows.map(model => ({ ...model,
+        name: this.options.settings.modelName(this.options.provider, model.id, model.name),
+      })))
   }
   override async resolveModel(provider: string, id: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     return (await this.prepareCall(provider, id, signal)).model

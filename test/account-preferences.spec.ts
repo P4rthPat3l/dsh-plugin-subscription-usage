@@ -215,6 +215,28 @@ test('one account lists only the pooled row unless the account entries are enabl
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+test('every account row for one model stays together regardless of account priority', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'account-picker-order-'))
+  try {
+    const settings = new ProviderSettingsStore(join(dir, 'settings.json'))
+    const raw = new Raw()
+    type RankedModel = { provider: string; id: string; name: string; priority: number }
+    raw.listOwnModels = async (provider: string, account?: string) => {
+      const models: RankedModel[] = [
+        { provider, id: 'm1', name: 'Model 1', priority: account === 'b' ? 0 : 2 },
+        { provider, id: 'm2', name: 'Model 2', priority: 1 },
+      ]
+      return models
+    }
+    const route = new AccountPreferencesAdapter({ provider: 'codex', adapter: raw, settings,
+      accounts: async () => [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], pool: () => undefined })
+    assert.deepEqual((await route.listModels('codex')).map(model => model.id), [
+      'm2', accountModelId('a', 'm2'), accountModelId('b', 'm2'),
+      'm1', accountModelId('a', 'm1'), accountModelId('b', 'm1'),
+    ])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 test('an account hidden from the picker is not listed and cannot serve its saved entry', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'account-picker-hidden-'))
   try {
