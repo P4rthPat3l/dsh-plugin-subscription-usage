@@ -14,7 +14,7 @@ import type { ProxyConfigView, ProxyInput, ProxyTestResult } from '../http.js'
 export type { CredentialProviderId, KeyProviderId, KeyProviderView, AccountStatus, ProviderStatus, ProviderId, ProviderPreferences, DisplayUsage, UsageReadReason, ProxyConfigView, ProxyTestResult }
 
 /** Every provider this plugin can route, in Models-page order. Names and metering come from `status`. */
-export const PROVIDERS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'copilot', 'antigravity']
+export const PROVIDERS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'copilot']
 
 /** Providers that read usage with a pasted key, in Usage-page order. Mirrors the Host's `KEY_PROVIDER_IDS`. */
 export const KEY_PROVIDERS: readonly KeyProviderId[] = ['zai', 'ollama-cloud', 'kimi', 'minimax', 'cline-pass', 'openrouter', 'nanogpt']

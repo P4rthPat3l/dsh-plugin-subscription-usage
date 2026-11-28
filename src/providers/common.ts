@@ -160,8 +160,8 @@ export async function httpLlmError(
 /**
  * Read a Google RPC quota reset from a 429 body.
  *
- * Antigravity discloses the window in `quotaResetDelay` and
- * `quotaResetTimeStamp` and supplies no rate-limit reader. A wait beyond the
+ * Google RPC services disclose the window in `quotaResetDelay` and
+ * `quotaResetTimeStamp` and supply no rate-limit reader. A wait beyond the
  * route's delay ceiling makes the retry plugin fail the turn immediately
  * rather than spending its local retry budget on a closed window. The
  * relative delay wins: it is measured from this response, so a skewed local

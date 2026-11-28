@@ -1,6 +1,8 @@
 # dsh-plugin-subscription-usage
 
-A DSH 0.2.2 Cordis plugin. It routes ChatGPT (Codex), Claude, Grok, GitHub Copilot and Google Antigravity subscriptions as LLM providers. It shows them on Settings, Models, with usage meters.
+A DSH 0.2.2 Cordis plugin. It routes ChatGPT (Codex), Claude, Grok and GitHub Copilot subscriptions as LLM providers. It shows them on Settings, Models, with usage meters.
+
+The Google Antigravity provider was removed in 0.7.0. Google's Antigravity Terms prohibit third-party clients and enforcement suspends accounts. Do not add it back; see `docs/research/antigravity-oauth-risk.md`.
 
 Feature documentation lives in `docs/features/`. Read `FEAT-001` before changing the Models integration or the usage display.
 

@@ -65,7 +65,7 @@ related_features:
 **Excluded**
 
 - Any keep-warm replay loop. That remains a separate future feature.
-- TTL changes for Codex, Grok, Copilot or Antigravity. Their providers are out of scope.
+- TTL changes for Codex, Grok or Copilot. Their providers are out of scope.
 - Detecting whether the Claude subscription is drawing usage credits. The user can set five minutes explicitly.
 - Changes to compaction or session-title request behavior.
 

@@ -11,7 +11,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import { accountCatalogStore, catalogStore, sanitizeSnapshot } from '../src/providers/catalog-store.js'
+import { accountCatalogStore, catalogStore, purgeRemovedProviderCatalogs, sanitizeSnapshot } from '../src/providers/catalog-store.js'
 
 async function tempStorePath(): Promise<string> {
   return join(await mkdtemp(join(tmpdir(), 'dsh-models-')), 'models.json')
@@ -209,4 +209,18 @@ test('account catalog store treats a malformed accounts section as absent', asyn
   const file = JSON.parse(await readFile(path, 'utf8')) as { codex: unknown; accounts: { codex: Record<string, unknown> } }
   assert.deepEqual(Object.keys(file.accounts.codex), ['x'])
   assert.notEqual(file.codex, undefined, 'the provider entry survives the rewrite')
+})
+
+test('startup purge drops a removed provider catalog and its account snapshots', async () => {
+  const path = await tempStorePath()
+  await writeFile(path, JSON.stringify({
+    codex: { at: 1, models: [{ id: 'c', name: 'C' }] },
+    antigravity: { at: 2, models: [{ id: 'g', name: 'G' }] },
+    accounts: { antigravity: { a: { at: 3, models: [{ id: 'g2', name: 'G2' }] } } },
+  }))
+  await purgeRemovedProviderCatalogs(path)
+  const parsed = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
+  assert.equal(Object.hasOwn(parsed, 'antigravity'), false)
+  assert.equal(Object.hasOwn(parsed.accounts as Record<string, unknown>, 'antigravity'), false)
+  assert.deepEqual(parsed.codex, { at: 1, models: [{ id: 'c', name: 'C' }] })
 })

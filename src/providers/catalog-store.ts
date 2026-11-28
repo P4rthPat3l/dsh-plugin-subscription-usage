@@ -16,6 +16,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { REMOVED_PROVIDER_IDS } from '../auth/store.js'
 import type { ProviderId } from '../auth/store.js'
 import type { CatalogPersistence, CatalogSnapshot, DiscoveredModel } from './common.js'
 import { parseJsonText } from '../json-text.js'
@@ -209,6 +210,30 @@ function updateCatalogFile(path: string, update: (store: CatalogFile) => boolean
   catalogWrites.set(path, pending)
   void pending.finally(() => { if (catalogWrites.get(path) === pending) catalogWrites.delete(path) }).catch(() => undefined)
   return pending
+}
+
+/**
+ * Drop cached catalogs of providers this version no longer serves.
+ *
+ * Called once at startup. The cache would otherwise keep a removed provider's
+ * model list under its old key and in `accounts[provider]` forever.
+ */
+export async function purgeRemovedProviderCatalogs(path = modelsFilePath()): Promise<void> {
+  await updateCatalogFile(path, store => {
+    let changed = false
+    const raw = store as Record<string, unknown>
+    for (const provider of REMOVED_PROVIDER_IDS) {
+      if (Object.hasOwn(raw, provider)) { delete raw[provider]; changed = true }
+    }
+    const accounts = store.accounts
+    if (typeof accounts === 'object' && accounts !== null && !Array.isArray(accounts)) {
+      const sections = accounts as Record<string, unknown>
+      for (const provider of REMOVED_PROVIDER_IDS) {
+        if (Object.hasOwn(sections, provider)) { delete sections[provider]; changed = true }
+      }
+    }
+    return changed
+  })
 }
 
 /**

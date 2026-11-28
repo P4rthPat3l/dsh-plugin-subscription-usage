@@ -36,7 +36,7 @@ Source: OpenChamber's quota fetchers (`packages/web/server/lib/quota/providers/{
 
 ## 2. Problem and Outcome
 
-The Usage page covers only the five OAuth providers. API-key-metered providers (Z.ai, Ollama Cloud, Kimi Code, MiniMax Coding Plan, ClinePass, OpenRouter, NanoGPT) are paid or quota-managed with an API key and have usage endpoints, but the plugin previously only supported three of them.
+The Usage page covers only the OAuth providers. API-key-metered providers (Z.ai, Ollama Cloud, Kimi Code, MiniMax Coding Plan, ClinePass, OpenRouter, NanoGPT) are paid or quota-managed with an API key and have usage endpoints, but the plugin previously only supported three of them.
 
 ## 3. Scope
 

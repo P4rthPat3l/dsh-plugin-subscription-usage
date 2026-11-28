@@ -25,7 +25,7 @@ function provider(accounts: AccountStatus[], servingAccount?: string): ProviderS
 
 function snapshot(providers: Partial<Record<UsageProviderId, ProviderStatus>>, usage: [string, UsageEntry][] = []): StoreSnapshot {
   const all: Partial<Record<UsageProviderId, ProviderStatus>> = {
-    codex: provider([]), claude: provider([]), grok: provider([]), copilot: provider([]), antigravity: provider([]),
+    codex: provider([]), claude: provider([]), grok: provider([]), copilot: provider([]),
     ...providers,
   }
   const status: StatusValue = { usageRevision: 1, keyProviders: [], providers: all }
@@ -58,9 +58,9 @@ test('AC-012: the gauge shows the current model\'s provider first, then the pinn
 
 test('AC-012: pinning works without a metered current model, and unsigned or unmetered providers never show', () => {
   const snap = snapshot({
-    codex: metered(provider([account('a', true)])), copilot: provider([account('c', true)]), antigravity: metered(provider([])),
+    codex: metered(provider([account('a', true)])), copilot: provider([account('c', true)]), claude: metered(provider([])),
   })
-  assert.deepEqual(gaugeProviders(prefs({ pinned: ['codex', 'antigravity', 'copilot'] }), 'copilot', snap), ['codex'])
+  assert.deepEqual(gaugeProviders(prefs({ pinned: ['codex', 'claude', 'copilot'] }), 'copilot', snap), ['codex'])
   assert.deepEqual(gaugeProviders(prefs({}), 'deepseek', snap), [])
 })
 

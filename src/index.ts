@@ -1,6 +1,6 @@
 /**
  * dsh-plugin-subscription-usage: register OAuth-subscription LLM providers
- * (ChatGPT/Codex, Claude, Grok, GitHub Copilot, Google Antigravity) on `ctx.llm`, and expose the `/subscriptions-auth`
+ * (ChatGPT/Codex, Claude, Grok, GitHub Copilot) on `ctx.llm`, and expose the `/subscriptions-auth`
  * RPC channel the web Settings page uses to run the logins. The token store
  * lives at `~/.dsh/plugins/subscriptions/auth.json`; the channel registers only when
  * a host `connection` service exists, so headless compositions load fine.
@@ -63,12 +63,12 @@ import {
   saveAccountSession,
   setDefaultAccount,
   PROVIDER_IDS,
+  purgeRemovedProviderSessions,
 } from './auth/store.js'
 import type {
   ClaudeSession,
   CodexSession,
   CopilotSession,
-  AntigravitySession,
   GrokSession,
   ProviderId,
   StoredSession,
@@ -81,7 +81,7 @@ import type { AccountAwareAdapter } from './providers/accounts.js'
 import { DEFAULT_RATE_LIMIT_MAX_WAIT_MS, resolveRateLimitWait } from './providers/rate-limit.js'
 import type { RateLimitConfig } from './providers/rate-limit.js'
 import type { PromptCacheTtl } from './translate/anthropic.js'
-import { accountCatalogStore, catalogStore } from './providers/catalog-store.js'
+import { accountCatalogStore, catalogStore, purgeRemovedProviderCatalogs } from './providers/catalog-store.js'
 import { ClaudeCliVersionCache } from './providers/claude-cli-version.js'
 import type { CliVersion, NpmCliVersionCache } from './providers/npm-cli-version.js'
 import { CodexClientVersionCache } from './providers/codex-client-version.js'
@@ -137,17 +137,6 @@ import {
   isCopilotPermanentRefreshError,
   refreshCopilot,
 } from './providers/copilot.js'
-import {
-  AntigravityAdapter,
-  antigravityFlow,
-  ANTIGRAVITY_PREEMPT_MS,
-  exchangeAntigravityCode,
-  fetchAntigravityUsage,
-  isAntigravityPermanentRefreshError,
-  refreshAntigravity,
-  resolveAntigravityOAuthConfig,
-} from './providers/antigravity.js'
-import type { AntigravityRuntimeConfig } from './providers/antigravity.js'
 import { createXSearchTool } from './tools/x-search.js'
 import { createImageGenerateTool } from './tools/image-generate.js'
 import { createVideoGenerateTool, videosDirectory } from './tools/video-generate.js'
@@ -170,7 +159,7 @@ import { ModelSpeeds } from './model-speeds.js'
 export type { ModelEntry, ProviderUsage, UsageWindow } from './providers/common.js'
 export type { RateLimitConfig, RateLimitWait } from './providers/rate-limit.js'
 export type { ProviderStatus } from './auth/rpc.js'
-export type { AntigravitySession, ClaudeSession, CodexSession, CopilotSession, GrokSession, ProviderId } from './auth/store.js'
+export type { ClaudeSession, CodexSession, CopilotSession, GrokSession, ProviderId } from './auth/store.js'
 
 export const name = 'dsh-plugin-subscription-usage'
 export const inject = ['llm']
@@ -207,14 +196,6 @@ export interface Config {
     claude?: ModelEntry[]
     grok?: ModelEntry[]
     copilot?: ModelEntry[]
-    antigravity?: ModelEntry[]
-  }
-  /** Antigravity-specific OAuth and endpoint configuration. */
-  antigravity?: AntigravityRuntimeConfig & {
-    /** Google OAuth client id. May instead be supplied as ANTIGRAVITY_CLIENT_ID. */
-    clientId?: string
-    /** Google OAuth client secret, when required by the client registration. */
-    clientSecret?: string
   }
   /** Usage display preferences, editable live from the Models page. */
   usage?: ReturnType<typeof usageVolatileSchema>
@@ -237,7 +218,7 @@ export interface Config {
   }
 }
 
-const providerIdSchema = z.union(['codex', 'claude', 'grok', 'copilot', 'antigravity'])
+const providerIdSchema = z.union(['codex', 'claude', 'grok', 'copilot'])
 const modelEntrySchema: z<ModelEntry> = z.object({
   id: z.string().required(),
   name: z.string(),
@@ -261,7 +242,7 @@ const poolMemberSchema: z<PoolMemberRef> = z.object({
  */
 const usagePreferencesSchema = z.object({
   composer: z.boolean().default(true),
-  pinned: z.array(z.union(['codex', 'claude', 'grok', 'copilot', 'antigravity', 'zai', 'ollama-cloud', 'kimi', 'minimax', 'cline-pass', 'openrouter', 'nanogpt', 'opencode-go'])).default([]),
+  pinned: z.array(z.union(['codex', 'claude', 'grok', 'copilot', 'zai', 'ollama-cloud', 'kimi', 'minimax', 'cline-pass', 'openrouter', 'nanogpt', 'opencode-go'])).default([]),
   display: z.union(['left', 'used']).default('left'),
   paceWarnings: z.boolean().default(true),
 })
@@ -271,7 +252,7 @@ export type UsagePreferences = ReturnType<typeof usagePreferencesSchema>
 const usageVolatileSchema = usagePreferencesSchema.volatile()
 
 export const Config: z<Config> = z.object({
-  providers: z.array(providerIdSchema).default(['codex', 'claude', 'grok', 'copilot', 'antigravity']),
+  providers: z.array(providerIdSchema).default(['codex', 'claude', 'grok', 'copilot']),
   codexClientVersion: z.string(),
   streamIdleTimeoutMs: z.number().min(1).default(DEFAULT_STREAM_IDLE_TIMEOUT_MS),
   claudePromptCacheTtl: z.union([...CLAUDE_PROMPT_CACHE_TTLS]).default('auto'),
@@ -284,14 +265,6 @@ export const Config: z<Config> = z.object({
     claude: z.array(modelEntrySchema),
     grok: z.array(modelEntrySchema),
     copilot: z.array(modelEntrySchema),
-    antigravity: z.array(modelEntrySchema),
-  }),
-  antigravity: z.object({
-    clientId: z.string(),
-    clientSecret: z.string().role('secret'),
-    baseURL: z.string(),
-    userAgent: z.string(),
-    onboard: z.boolean().default(true),
   }),
   usage: usageVolatileSchema,
   pool: z.object({
@@ -332,13 +305,6 @@ const DEFAULT_MODELS: Record<ProviderId, ModelEntry[]> = {
     { id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', inputModalities: ['text', 'image'] },
     { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', inputModalities: ['text', 'image'] },
   ],
-  // Static fallback only; the authenticated fetchAvailableModels response wins.
-  antigravity: [
-    { id: 'gemini-3-flash', name: 'Gemini 3 Flash', inputModalities: ['text', 'image'] },
-    { id: 'gemini-3.1-pro-high', name: 'Gemini 3.1 Pro High', inputModalities: ['text', 'image'] },
-    { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', inputModalities: ['text', 'image'] },
-    { id: 'claude-opus-4-6-thinking', name: 'Claude Opus 4.6 Thinking', inputModalities: ['text', 'image'] },
-  ],
 }
 
 /** Validate and detach the model catalog for every provider. */
@@ -354,7 +320,6 @@ function resolveCatalog(models: Config['models']): Record<ProviderId, ModelEntry
     claude: resolve('claude'),
     grok: resolve('grok'),
     copilot: resolve('copilot'),
-    antigravity: resolve('antigravity'),
   }
 }
 
@@ -371,7 +336,6 @@ function accountOf(provider: ProviderId, session: StoredSession | undefined): st
     case 'claude': return (session as ClaudeSession).emailAddress
     case 'grok': return (session as GrokSession).account
     case 'copilot': return (session as CopilotSession).account
-    case 'antigravity': return (session as AntigravitySession).account
   }
 }
 
@@ -461,8 +425,6 @@ export class SubscriptionsAuthController implements AuthController {
      * a 429.
      */
     private readonly poolUsage: PoolUsageTracker | undefined = undefined,
-    /** Antigravity OAuth/runtime configuration. */
-    private readonly antigravityConfig: Config['antigravity'] = {},
     /** The CLI version each route presents, shown beside the provider in Settings. */
     private readonly clientVersions: Partial<Record<ProviderId, () => Promise<CliVersion | undefined>>> = {},
     private readonly resetRedemption?: ResetRedemption,
@@ -619,11 +581,7 @@ export class SubscriptionsAuthController implements AuthController {
       void this.completeDevice(provider, attempt)
       return { authorizeUrl: attempt.verificationUrl, userCode: attempt.userCode }
     }
-    const spec = provider === 'grok'
-      ? await grokFlow()
-      : provider === 'antigravity'
-        ? antigravityFlow(resolveAntigravityOAuthConfig(this.antigravityConfig))
-        : codexFlow
+    const spec = provider === 'grok' ? await grokFlow() : codexFlow
     const attempt = await this.flows.start(provider, spec)
     // Claimed only once the attempt exists: a rejected `start()` (one attempt
     // per provider) must not supersede the attempt already running.
@@ -710,14 +668,6 @@ export class SubscriptionsAuthController implements AuthController {
       case 'copilot':
         // Device flow: exchange happens in completeDevice, never here.
         return Promise.reject(new Error('copilot uses the device flow; no authorization code to exchange'))
-      case 'antigravity':
-        return exchangeAntigravityCode(
-          code,
-          attempt.pkce.verifier,
-          attempt.redirectUri,
-          resolveAntigravityOAuthConfig(this.antigravityConfig),
-          this.antigravityConfig,
-        )
     }
   }
 
@@ -963,13 +913,6 @@ export function apply(ctx: Context, config: Config): void {
         return tokens === undefined ? undefined : async () =>
           fetchGrokUsage(await tokens.session(account), proxiedFetch, AbortSignal.timeout(POOL_USAGE_TIMEOUT_MS))
       }
-      case 'antigravity': {
-        const tokens = accountTokens.get('antigravity')
-        return tokens === undefined ? undefined : async () => fetchAntigravityUsage(
-          await tokens.session(account) as AntigravitySession, config.antigravity, proxiedFetch,
-          AbortSignal.timeout(POOL_USAGE_TIMEOUT_MS),
-        )
-      }
       case 'copilot': {
         const tokens = accountTokens.get('copilot')
         return tokens === undefined ? undefined : async () => fetchCopilotUsage(
@@ -1182,41 +1125,6 @@ export function apply(ctx: Context, config: Config): void {
         })
         adapters.set('copilot', copilotAdapter)
         handles.set('copilot', register('copilot', copilotAdapter))
-        break
-      }
-      case 'antigravity': {
-        const tokens = new AccountTokenManager<AntigravitySession>({
-          provider: 'antigravity',
-          displayName: 'Google Antigravity',
-          makeOptions: () => ({
-            preemptMs: ANTIGRAVITY_PREEMPT_MS,
-            refresh: session => refreshAntigravity(session, resolveAntigravityOAuthConfig(config.antigravity)),
-            isPermanent: isAntigravityPermanentRefreshError,
-          }),
-          onAccountRemoved: account => { authChanged('antigravity', account) },
-        })
-        accountTokens.set('antigravity', tokens as AccountTokenManager<StoredSession>)
-        usageFetchers.antigravity = async (account, signal) => fetchAntigravityUsage(
-          await tokens.session(account), config.antigravity, proxiedFetch, signal,
-        )
-        const adapter = new AntigravityAdapter({
-          onResponse: observeResponse('antigravity'),
-          models: catalog.antigravity,
-          streamIdleTimeoutMs,
-          rateLimit,
-          tokens,
-          discovery: !overridden.has('antigravity'),
-          ...config.antigravity === undefined ? {} : { runtime: config.antigravity },
-          onWarn,
-          resolveAttachments,
-          catalogStore: catalogStore('antigravity'),
-          onCatalogChanged: catalogChanged,
-          accountCatalogStore: account => accountCatalogStore('antigravity', account),
-          defaultEffortOf: model => defaultEffortOf('antigravity', model),
-          pool: () => poolAdapter,
-        })
-        adapters.set('antigravity', adapter)
-        handles.set('antigravity', register('antigravity', adapter))
         break
       }
     }
@@ -1435,7 +1343,7 @@ export function apply(ctx: Context, config: Config): void {
     account => usageTracker.invalidate('codex', account),
   )
   const authController = new SubscriptionsAuthController(
-    flows, deviceFlows, authChanged, resolveAttachments, usageFetchers, undefined, usageTracker, config.antigravity,
+    flows, deviceFlows, authChanged, resolveAttachments, usageFetchers, undefined, usageTracker,
     {
       ...providers.includes('codex') ? {
         codex: config.codexClientVersion === undefined
@@ -1537,6 +1445,17 @@ export function apply(ctx: Context, config: Config): void {
     }))
   }, () => onWarn('background model catalog refresh failed; next automatic attempt is in one hour')),
   'dsh-plugin-subscription-usage: hourly model catalog refresh')
+
+  // Antigravity was removed in 0.7.0. Purge its stored token and cached model
+  // list now that startup discovery has been scheduled, so the cleanup cannot
+  // delay it. No route for the removed provider exists, so nothing can refresh
+  // it in the meantime.
+  void purgeRemovedProviderSessions().catch(error => {
+    onWarn(`could not remove stored Antigravity sessions (${errorChain(error)})`)
+  })
+  void purgeRemovedProviderCatalogs().catch(error => {
+    onWarn(`could not remove cached Antigravity models (${errorChain(error)})`)
+  })
 
   // Proactively keep keychain-bound Claude accounts synced with Claude Code's
   // own store (Keychain/file) every 5 minutes, so a session left idle between

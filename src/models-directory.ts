@@ -13,7 +13,6 @@ export const PROVIDER_DISPLAY_NAMES: Record<ProviderId, string> = {
   claude: 'Claude',
   grok: 'Grok',
   copilot: 'GitHub Copilot',
-  antigravity: 'Google Antigravity',
 }
 
 /**

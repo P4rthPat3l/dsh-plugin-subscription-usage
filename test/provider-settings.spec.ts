@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ProviderSettingsStore, validatePreferences } from '../src/provider-settings.js'
@@ -141,5 +141,29 @@ test('Codex subagent speed defaults persist independently and validate model key
       assert.throws(() => validatePreferences('codex', { subagentSpeeds }), /subagent speeds/)
     }
     assert.throws(() => validatePreferences('claude', { subagentSpeeds: { m: 'fast' } }), /only for Codex/)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a removed provider in tool history does not make the settings file unreadable', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'removed-provider-settings-'))
+  try {
+    const path = join(dir, 'settings.json')
+    await writeFile(path, JSON.stringify({
+      providers: { codex: { displayName: 'Work' }, antigravity: { displayName: 'Gone' } },
+      toolHistory: [
+        { at: 1, provider: 'antigravity', tools: { image_generate: false } },
+        { at: 2, provider: 'codex', tools: { image_generate: true } },
+      ],
+    }))
+    const store = new ProviderSettingsStore(path)
+    assert.equal(store.get('codex').displayName, 'Work')
+    assert.equal(store.visible('codex', 'm'), true)
+    await store.set('codex', { displayName: 'Work 2' })
+    const saved = JSON.parse(await readFile(path, 'utf8')) as {
+      providers: Record<string, unknown>
+      toolHistory: { provider: string }[]
+    }
+    assert.equal(Object.hasOwn(saved.providers, 'antigravity'), false)
+    assert.deepEqual(saved.toolHistory.map(revision => revision.provider), ['codex'])
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

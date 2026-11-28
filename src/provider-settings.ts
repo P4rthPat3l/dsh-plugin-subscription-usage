@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
-import { PROVIDER_IDS, type ProviderId } from './auth/store.js'
+import { PROVIDER_IDS, REMOVED_PROVIDER_IDS, type ProviderId } from './auth/store.js'
 import { parseJsonText } from './json-text.js'
 
 export const PROVIDER_TOOLS = {
@@ -10,7 +10,6 @@ export const PROVIDER_TOOLS = {
   claude: [],
   grok: ['image_generate', 'video_generate', 'x_search'],
   copilot: [],
-  antigravity: [],
 } as const
 export type SubscriptionTool = 'image_generate' | 'video_generate' | 'x_search' | 'web_search'
 /** Per-provider override values. Mirrors `PromptCacheTtl` in translate/anthropic.ts; kept here so the client bundle needs no translate import. */
@@ -214,11 +213,17 @@ export class ProviderSettingsStore {
       for (const provider of PROVIDER_IDS) {
         if (Object.hasOwn(raw.providers, provider)) this.current.providers[provider] = validatePreferences(provider, raw.providers[provider])
       }
-      this.current.toolHistory = raw.toolHistory.map(revision => {
-        if (!PROVIDER_IDS.includes(revision.provider) || !Number.isSafeInteger(revision.at) || revision.at < 0) throw new Error('invalid tool history')
-        const tools = validatePreferences(revision.provider, { tools: revision.tools }).tools ?? {}
-        return { at: revision.at, provider: revision.provider, tools }
-      }).sort((a, b) => a.at - b.at)
+      // A revision written for a route this version no longer serves would
+      // otherwise fail the provider check below and make the whole file
+      // unreadable after the upgrade.
+      this.current.toolHistory = raw.toolHistory
+        .filter(revision => !REMOVED_PROVIDER_IDS.includes(revision.provider))
+        .map(revision => {
+          if (!PROVIDER_IDS.includes(revision.provider) || !Number.isSafeInteger(revision.at) || revision.at < 0) throw new Error('invalid tool history')
+          const tools = validatePreferences(revision.provider, { tools: revision.tools }).tools ?? {}
+          return { at: revision.at, provider: revision.provider, tools }
+        })
+        .sort((a, b) => a.at - b.at)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`Cannot read provider settings at ${path}`, { cause: error })
     }

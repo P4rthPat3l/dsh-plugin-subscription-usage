@@ -40,7 +40,7 @@ Source: OpenCode's own usage reader, `packages/core/src/usage-limits.ts` in the 
 
 ## 2. Problem and Outcome
 
-The plugin showed usage for its five routed subscriptions and seven pasted-key providers. A user running OpenCode Go had no meters for the plan in DSH's Usage page or composer. Requiring that key to be pasted again would duplicate a secret DSH already stores, and a rotation in DSH would leave the copy stale.
+The plugin showed usage for its four routed subscriptions and seven pasted-key providers. A user running OpenCode Go had no meters for the plan in DSH's Usage page or composer. Requiring that key to be pasted again would duplicate a secret DSH already stores, and a rotation in DSH would leave the copy stale.
 
 Outcome: OpenCode Go meters appear with no setup once DSH has the route's key, and a rotated key reaches the next usage read because the plugin resolves it per fetch.
 

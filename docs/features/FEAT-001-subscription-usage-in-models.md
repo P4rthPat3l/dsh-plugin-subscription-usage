@@ -23,7 +23,7 @@ related_features:
 
 # Subscription providers in Models, with pace-aware usage
 
-> Signed-in ChatGPT (Codex), Claude, Grok, GitHub Copilot and Google Antigravity subscriptions appear as rows on the DSH Models settings page, and their limits show as pace-aware meters in Settings and under the composer.
+> Signed-in ChatGPT (Codex), Claude, Grok and GitHub Copilot subscriptions appear as rows on the DSH Models settings page, and their limits show as pace-aware meters in Settings and under the composer.
 
 ## 1. Feature Snapshot
 
@@ -74,7 +74,7 @@ UI reference: [design/usage-draft.html](../../design/usage-draft.html), draft v3
 | ASM-001 | A plugin-registered configurable provider renders as a Models row and receives the `settings.models.provider-card` slot | High | Probe plugin on 2026-11-08: the owner saw the row and the slot text |
 | ASM-002 | Codex and Claude streaming replies carry plan usage in response headers | High | Probe on 2026-11-08, output below |
 | ASM-003 | `conversation.hero.options` renders before the first prompt while `conversation.composer.dock` does not | Medium | Read in `dsh-client-ui-conversation` 0.2.2-rc.1, `lib/client.js` lines 20549-20553 and 22219. Not yet confirmed in the live GUI |
-| ASM-004 | Grok, Copilot and Antigravity replies carry no usable usage headers | Low | Not probed. Those providers keep endpoint polling |
+| ASM-004 | Grok and Copilot replies carry no usable usage headers | Low | Not probed. Those providers keep endpoint polling |
 
 **ASM-002 probe.** A tiny prompt went through the real upstream adapters on 2026-11-08. Only header names and rate-limit values were printed. Codex returned `x-codex-primary-used-percent`, `x-codex-primary-window-minutes: 300`, `x-codex-primary-reset-at`, and the matching `secondary` fields for the 10080-minute window. It sent them on a 429 as well. Claude returned `anthropic-ratelimit-unified-5h-utilization: 0.56`, `-5h-reset`, `-7d-utilization: 0.46` and `-7d-reset`. Claude reports utilization as a 0 to 1 fraction, while Codex reports a 0 to 100 percent.
 
@@ -165,7 +165,7 @@ Copied from upstream commit `dad6ff1` without changes. See `UPSTREAM`.
 | Host | Wire translation | `src/translate/` |
 | Host | `image_generate`, `video_generate`, `x_search` | `src/tools/` |
 
-Upstream files changed for this feature: each adapter in `src/providers/{codex,claude,grok,copilot,antigravity}.ts` gained an `onResponse` hook, `src/providers/pool-usage.ts` gained `ingest` and `fetchedAt`, and `src/providers/claude.ts` exports `fetchClaudeProfile` with the beta header. The upstream client UI was removed.
+Upstream files changed for this feature: each adapter in `src/providers/{codex,claude,grok,copilot}.ts` gained an `onResponse` hook, `src/providers/pool-usage.ts` gained `ingest` and `fetchedAt`, and `src/providers/claude.ts` exports `fetchClaudeProfile` with the beta header. The upstream client UI was removed.
 
 ### Built for this feature
 
@@ -240,7 +240,7 @@ Each criterion maps to one test named with its ID.
 | CASE-003 | Model-scoped window such as Claude Opus | Settings and popover only; never on the gauge |
 | CASE-004 | Account removed while the popover is open | Its rows disappear on the next status read |
 | CASE-005 | Upstream plugin still installed | It must be disabled; both cannot register `codex` |
-| CASE-006 | Antigravity reports one window per model | Windows with the same usage and reset share one quota, so they merge into one row named by model family, such as "Claude · GPT". The tooltip lists the models. A per-model window at 0% with no reset is hidden |
+| CASE-006 | A provider reports one window per model | Windows with the same usage and reset share one quota, so they merge into one row named by model family, such as "Claude · GPT". The tooltip lists the models. A per-model window at 0% with no reset is hidden |
 | CASE-007 | Long labels or reset times | Cells truncate with an ellipsis; the popover never scrolls sideways |
 | CASE-008 | Side panel opens and narrows the composer, or three providers are pinned | The gauge stays one line at the dock's height and never widens the row. It drops to one window per provider, then to the first shown provider only, then to the meter icon, instead of wrapping the provider name |
 
@@ -313,3 +313,4 @@ pnpm test
 | 2026-11-08 | 0.1.0 | Removed the time tick from bars because the owner found it unclear; pace now shows through color and the empty-at time. Antigravity per-model windows merge by shared quota | Current | Parth Patel |
 | 2026-11-09 | unreleased | The composer gauge fits the dock row: it measures the box before paint and takes the widest detail that fits, from every window to one window per provider (pace state first, then used percent) to the first provider alone to the meter icon. Names never wrap and the row height never changes | Current | Parth Patel |
 | 2026-11-28 | 0.6.2 | The time column is the reset in every pace state; the empty-at forecast moved to the tooltip and the notice. The forecast hatch was removed, so the bar is one solid pace color; the forecast stays in the tooltip and the notice. Reset headers accept epoch seconds, epoch milliseconds, an ISO date or a delay, and a past reset is ignored. Claude's 5 h session keeps its 5 h duration and an inactive window reads "not started". Reset times round to the minute and carry a date when they are more than six days away | Current | Parth Patel |
+| 2026-11-28 | 0.7.0 | Removed the Antigravity provider after Google's Terms prohibited third-party clients and suspensions hit users. Startup deletes its stored session and cached model list. Per-model window rendering stays for providers that report scoped lanes | Current | Parth Patel |

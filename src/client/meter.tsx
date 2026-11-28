@@ -118,10 +118,10 @@ function modelFamily(id: string): string {
 }
 
 /**
- * Per-model windows that report the same usage and reset share one quota pool
- * (Antigravity reports one window per model), so they merge into one row named
- * by model family. A per-model window at 0% with no reset carries no information
- * and is hidden. Unscoped windows pass through unchanged.
+ * Per-model windows that report the same usage and reset share one quota pool,
+ * so they merge into one row named by model family. A per-model window at 0%
+ * with no reset carries no information and is hidden. Unscoped windows pass
+ * through unchanged.
  */
 export function shownWindows(windows: readonly UsageWindow[] | undefined): ShownWindow[] {
   const out: ShownWindow[] = []
@@ -151,7 +151,7 @@ export function shownWindows(windows: readonly UsageWindow[] | undefined): Shown
 
 /**
  * What compact surfaces show: unscoped windows, session first. A provider that
- * only reports per-model windows (Antigravity) shows its two most used instead.
+ * only reports per-model windows shows its two most used instead.
  */
 export function primaryWindows(windows: readonly UsageWindow[] | undefined): ShownWindow[] {
   const order = { session: 0, weekly: 1, other: 2 } as const

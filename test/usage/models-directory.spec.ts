@@ -34,8 +34,8 @@ test('AC-001: each enabled provider is a configurable provider under the plugin 
 })
 
 test('AC-001: directory entries keep provider order and the given namespace', () => {
-  const entries = directoryEntries(['copilot', 'antigravity'], 'subscription-models')
+  const entries = directoryEntries(['copilot', 'grok'], 'subscription-models')
   assert.deepEqual(entries.map(entry => [entry.provider, entry.settingsNs, entry.settingsPath]), [
-    ['copilot', 'subscription-models', []], ['antigravity', 'subscription-models', []],
+    ['copilot', 'subscription-models', []], ['grok', 'subscription-models', []],
   ])
 })

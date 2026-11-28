@@ -1,16 +1,12 @@
 # dsh-plugin-subscription-usage
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/P4rthPat3l/dsh-plugin-subscription-usage/main/docs/screenshots/hero.png" alt="Composer usage gauge and usage panel for ChatGPT, Claude, Grok, GitHub Copilot and Google Antigravity subscriptions" width="100%">
-</p>
-
-<p align="center">
   <a href="https://www.npmjs.com/package/dsh-plugin-subscription-usage"><img src="https://img.shields.io/npm/v/dsh-plugin-subscription-usage.svg?style=flat-square" alt="npm version"></a>
   <a href="https://github.com/P4rthPat3l/dsh-plugin-subscription-usage/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/dsh-plugin-subscription-usage.svg?style=flat-square" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/DSH-0.2.2%2B-0f1115.svg?style=flat-square" alt="DSH 0.2.2 or newer">
 </p>
 
-ChatGPT, Claude, Grok, GitHub Copilot and Google Antigravity subscriptions as DSH providers, with pace-aware usage meters.
+ChatGPT, Claude, Grok and GitHub Copilot subscriptions as DSH providers, with pace-aware usage meters.
 
 A subscription works like any other DSH provider. Sign in with the plan you already pay for, pick its models in the composer, and see whether each limit will last until it resets. Requests go to the provider with the subscription's own credentials. The plugin reads usage from the provider's replies and endpoints.
 
@@ -44,10 +40,6 @@ A subscription works like any other DSH provider. Sign in with the plan you alre
 
 Subscription sign-in and account setup happen on the Models page. API key providers are added on the Usage page. A signed-in row shows the active account, its plan, the default star and the serving bolt. **Manage** opens the plugin's Accounts and Models tabs, plus Tools where the provider has subscription tools.
 
-![Settings Models page with five subscription provider rows](https://raw.githubusercontent.com/P4rthPat3l/dsh-plugin-subscription-usage/main/docs/screenshots/settings-models.png)
-
-*Settings > Models in DSH 0.2.2-rc.3. Account names are placeholders. Use **Manage** for accounts, models and tools; display preferences are on the Usage page. The host's **Edit** button opens a generic provider form with no plugin settings.*
-
 ## Supported providers
 
 | Provider | Sign in | Models and tools |
@@ -56,9 +48,10 @@ Subscription sign-in and account setup happen on the Models page. API key provid
 | **Claude** | Browser OAuth, or import an existing Claude Code login. | Claude models; prompt cache lifetime |
 | **Grok** | Browser OAuth with xAI. | Grok models; image and video generation; X search |
 | **GitHub Copilot** | GitHub device code. | Copilot models |
-| **Google Antigravity** | Google OAuth. | Gemini and Claude models from the Antigravity plan |
 
-Each provider reports usage when its plan publishes a quota. Codex and Claude also update their meters from the response headers of the reply that just ran, so those numbers move without another request. The other providers read their usage endpoint on the same five-minute poll.
+**Google Antigravity is not supported.** Version 0.7.0 removes the Antigravity provider. Google's Antigravity Terms of Service prohibit using the service through third-party software, and Google suspends accounts that do. Use a Google AI Studio Gemini API key or Vertex AI through DSH's own provider instead. See [the research note](docs/research/antigravity-oauth-risk.md).
+
+Each provider reports usage when its plan publishes a quota. Codex and Claude also update their meters from the response headers of the reply that just ran, so those numbers move without another request. Grok and Copilot read their usage endpoint on the same five-minute poll.
 
 ## Install
 
@@ -74,13 +67,17 @@ Restart DSH. In the app, open the account menu at the bottom of the sidebar, cho
 
 - DSH 0.2.2 or newer. Tested with DSH 0.2.2-rc.3.
 - One subscriptions plugin per profile. Disable any other plugin that registers the `codex` adapter, or the second one fails with `DUPLICATE_ADAPTER`.
-- You sign in with the subscription account you already have. No API key is needed for the five OAuth providers. Antigravity can take its own OAuth client through the `antigravity` configuration block.
+- You sign in with the subscription account you already have. No API key is needed for the four OAuth providers.
 
-To update, run `dsh plugin --profile web add dsh-plugin-subscription-usage@latest` and restart DSH. For a local build, add the tarball to the profile with `dsh plugin --profile web add /path/to/dsh-plugin-subscription-usage-0.6.2.tgz`.
+**Upgrading from 0.6.x**
+
+This release removes the Antigravity provider. Remove `antigravity` from `providers`, `usage.pinned`, `pool.families` and `pool.tiers` in `cordis.patch.yml` if present; the new schema rejects it there. Delete the obsolete `antigravity` configuration block and `models.antigravity`, which are now ignored. On first start the plugin deletes the stored Antigravity session and cached model list. Revoke the old grant at https://myaccount.google.com/permissions.
+
+To update, run `dsh plugin --profile web add dsh-plugin-subscription-usage@latest` and restart DSH. For a local build, add the tarball to the profile with `dsh plugin --profile web add /path/to/dsh-plugin-subscription-usage-0.7.0.tgz`.
 
 ## Quick start
 
-1. **Sign in.** Open **Settings > Models** and choose **Sign in** on a provider. Codex, Claude, Grok and Antigravity open a browser tab. Copilot shows a GitHub device code. Claude also offers **Import Claude Code**. If the browser tab does not return to DSH, use **Paste redirect URL instead**.
+1. **Sign in.** Open **Settings > Models** and choose **Sign in** on a provider. Codex, Claude and Grok open a browser tab. Copilot shows a GitHub device code. Claude also offers **Import Claude Code**. If the browser tab does not return to DSH, use **Paste redirect URL instead**.
 2. **Manage the account.** Open **Manage > Accounts** to add another account, make one the default, include or exclude it from the pool, or sign out. **Models** sets model visibility, the default effort, the Codex context window and the Claude cache lifetime. **Tools**, where the provider has them, turns subscription tools on or off for new sessions.
 3. **Pick a model.** Open the model picker in the composer. With one account, the provider's models are listed under its name. With two or more accounts, each model gets an **Automatic** row and one row per account.
 4. **Watch the gauge.** The current model's provider appears first, then any pinned providers. Click the gauge for every window, a manual refresh and a pin button. The gauge stays one line.
@@ -100,10 +97,6 @@ Each meter is one quota window, such as `5h`, `7d` or `30d`. The filled part is 
 - A window is **tight** above 85% projected use, **calm** at or below 85%, and **out** at 100% used.
 - The forecast waits for 20% of the window to pass and 3% to be used. Before that, the bar shows the used share without a forecast.
 - A window with no reset time shows a plain percentage. A window the provider calls inactive shows `not started`.
-
-![Settings Usage page with pace-aware meters for five providers](https://raw.githubusercontent.com/P4rthPat3l/dsh-plugin-subscription-usage/main/docs/screenshots/settings-usage.png)
-
-*Settings > Usage. Account names and key tails are placeholders. The Left and Used choice changes the number and the filled part. The pace color and the reset countdown stay the same.*
 
 **When the numbers update**
 
@@ -198,7 +191,7 @@ Most settings are in the UI. Advanced options go in the profile's `cordis.patch.
 - id: subscription-models
   name: dsh-plugin-subscription-usage
   config:
-    providers: [codex, claude, grok, copilot, antigravity]
+    providers: [codex, claude, grok, copilot]
     claudePromptCacheTtl: auto        # auto, 5m or 1h
     rateLimit:
       wait: true                     # ask DSH's retry layer to wait
@@ -216,7 +209,7 @@ Most settings are in the UI. Advanced options go in the profile's `cordis.patch.
 
 | Option | Default | What it does |
 |---|---|---|
-| `providers` | all five | Registers only the listed providers. |
+| `providers` | all four | Registers only the listed providers. |
 | `claudePromptCacheTtl` | `auto` | `auto`, `5m` or `1h`. Auto uses one hour for the main conversation and five minutes for subagents. |
 | `rateLimit.wait` | `true` | Asks DSH's retry layer to wait for a provider's disclosed rate-limit reset. |
 | `rateLimit.maxWaitMs` | `21600000` | Longest wait, six hours. |
@@ -224,7 +217,7 @@ Most settings are in the UI. Advanced options go in the profile's `cordis.patch.
 | `pool.autoAccounts` | `true` | Adds each account's models to the pool. |
 | `usage` | | Display preferences, also edited from Settings > Usage. |
 
-`models`, `antigravity`, `streamIdleTimeoutMs` and the explicit `pool` member lists are also available. The full schema is the `Config` export in [src/index.ts](https://github.com/P4rthPat3l/dsh-plugin-subscription-usage/blob/main/src/index.ts).
+`models`, `streamIdleTimeoutMs` and the explicit `pool` member lists are also available. The full schema is the `Config` export in [src/index.ts](https://github.com/P4rthPat3l/dsh-plugin-subscription-usage/blob/main/src/index.ts).
 
 ## Privacy and storage
 

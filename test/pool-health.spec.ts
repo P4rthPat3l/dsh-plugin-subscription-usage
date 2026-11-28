@@ -43,10 +43,10 @@ test('classifyPoolFailure: claude quota failures stay member-scoped (per-model l
   })
 })
 
-test('classifyPoolFailure: an Antigravity quota parks only the exhausted model', () => {
+test('classifyPoolFailure: a model-scoped quota parks only the exhausted model', () => {
   // One model's 35-hour quota reset must not park the account's other models.
   const error = new LlmError('quota', 'RATE_LIMIT', { providerRetryAfterMs: 35 * 3_600_000 })
-  assert.deepEqual(classifyPoolFailure(error, 'antigravity'), {
+  assert.deepEqual(classifyPoolFailure(error, 'claude'), {
     action: 'switch',
     cooldownMs: 35 * 3_600_000,
     reason: 'RATE_LIMIT',

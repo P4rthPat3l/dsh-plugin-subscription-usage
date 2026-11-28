@@ -1,9 +1,9 @@
 ---
 doc_type: research
-title: Keeping provider prompt caches warm, feasibility across Claude, Codex, Grok, Copilot and Antigravity
+title: Keeping provider prompt caches warm, feasibility across Claude, Codex, Grok and Copilot
 status: research
 created: 2026-11-12
-last_updated: 2026-11-12
+last_updated: 2026-11-28
 owner: Parth Patel
 scope: dsh-plugin-subscription-usage 0.3.2, installed DSH 0.2.2 build
 tags:
@@ -16,6 +16,8 @@ tags:
 # Keeping provider prompt caches warm
 
 Research only at the time of writing. The question: can this plugin keep a session's provider prompt cache warm, so a 5 to 6 minute wait for a subagent does not end in a 0% cache hit and a full-price prompt rewrite?
+
+Provider update, 2026-11-28: the Antigravity route was removed in 0.7.0 because Google prohibits third-party clients. Its findings below are historical; see [antigravity-oauth-risk.md](antigravity-oauth-risk.md).
 
 Implementation update, 2026-11-12: option A is implemented as [FEAT-004](../features/FEAT-004-claude-prompt-cache-lifetime.md). The live wire check is pending because the Claude usage limit was exhausted.
 
@@ -146,7 +148,7 @@ The warm replay looks cheaper because it keeps the 1.25x write rate and pays onl
 1. Ship Option A first. It is a small, testable patch that removes the reported loss for waits under an hour and matches Claude Code's own default policy.
 2. Verify it live when the account is not rate limited. The research attempt returned HTTP 429 on the first request, so the beta value, the 1 hour accounting and a 6 minute cache hit are still unverified on the wire. The verification is two small requests plus a six minute wait, and it can read `ephemeral_1h_input_tokens` from the response.
 3. Decide on Option B after that. Build it only if the 1 hour path is rejected on the subscription endpoint, if runs regularly pause longer than an hour, or if Codex turns out to expire too. Scope it to a config-gated Claude warm loop first, off by default.
-4. Do not build warming for Codex, Grok, Copilot or Antigravity yet. Add measurement instead: keep reporting `cached_tokens` per turn and watch the next real sessions.
+4. Do not build warming for Codex, Grok or Copilot yet. Add measurement instead: keep reporting `cached_tokens` per turn and watch the next real sessions.
 
 ## Open questions
 

@@ -22,6 +22,7 @@ import {
   listAccounts,
   loadStore,
   resolveAccountKey,
+  purgeRemovedProviderSessions,
   saveAccountSession,
   setDefaultAccount,
 } from '../src/auth/store.js'
@@ -356,4 +357,26 @@ test('Codex config references resolve by unique email or workspace ID, never amb
     'a shared workspace ID is ambiguous and stays unresolved')
   assert.equal(await resolveAccountKey('codex', 'bob@example.com', path), accountKeyOf('codex', bob))
   assert.equal(await resolveAccountKey('claude', 'alice@example.com', path), 'alice@example.com', 'other providers unchanged')
+})
+
+test('startup purge deletes a removed provider session and keeps the others', async () => {
+  const path = storePath()
+  writeFileSync(path, JSON.stringify({
+    codex: { default: 'acct-1', accounts: { 'acct-1': CODEX } },
+    antigravity: {
+      default: 'gone',
+      accounts: { gone: { accessToken: 'ga', refreshToken: 'gr', expiresAt: Date.now() + 3600_000, projectId: 'p' } },
+    },
+  }))
+  await purgeRemovedProviderSessions(path)
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+  assert.equal(Object.hasOwn(parsed, 'antigravity'), false)
+  assert.equal((await getAccountSession('codex', 'acct-1', path))?.accessToken, 'codex-at')
+})
+test('startup purge reports an unreadable store instead of silently keeping the token', async () => {
+  const path = storePath()
+  writeFileSync(path, JSON.stringify({
+    antigravity: { default: 'gone', accounts: { gone: { accessToken: 'ga', refreshToken: 'gr', expiresAt: Date.now() + 3600_000, projectId: 'p' } } },
+  }) + 'garbage')
+  await assert.rejects(purgeRemovedProviderSessions(path), /not valid JSON/)
 })

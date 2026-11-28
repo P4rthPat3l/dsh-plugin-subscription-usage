@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { LlmRuntime, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { Context } from '@deepseek-ai/cordis'
 import type { AccountAwareAdapter } from '../src/providers/accounts.js'
-import { accountModelId } from '../src/providers/account-preferences.js'
 import { CodexAdapter } from '../src/providers/codex.js'
 import { saveAccountSession } from '../src/auth/store.js'
 import * as plugin from '../src/index.js'
@@ -118,9 +117,8 @@ test('provider settings RPC edits picker visibility without losing the editor ca
   }
 })
 
-test('Antigravity registers the real multi-account adapter with provider settings', async () => {
-  const { saveAccountSession, authFilePath, accountKeyOf, listAccounts } = await import('../src/auth/store.js')
-  const home = await mkdtemp(join(tmpdir(), 'antigravity-rpc-'))
+test('providerSettings lists each account catalog without network discovery', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'settings-accounts-'))
   const previous = process.env.DSH_HOME
   process.env.DSH_HOME = home
   const ctx = new Context()
@@ -134,55 +132,19 @@ test('Antigravity registers the real multi-account adapter with provider setting
   const connection = createFakeConnection()
   ctx.provide('connection', connection.connection)
   const runtime = ctx.plugin(plugin, {
-    providers: ['antigravity'], pool: { enabled: false },
-    models: { antigravity: [{ id: 'm1', inputModalities: ['text', 'image'] }, { id: 'm2', inputModalities: ['text'] }] },
-    antigravity: { clientId: 'configured-client.example.invalid', onboard: false },
+    providers: ['codex'], pool: { enabled: false },
+    models: { codex: [{ id: 'm1', name: 'Model 1', inputModalities: ['text'] }] },
   })
   try {
-    assert.ok(authFilePath().startsWith(home))
-    for (const account of ['alice', 'bob']) {
-      const session = { accessToken: account, refreshToken: account, expiresAt: Date.now() + 3600_000, projectId: `project-${account}`, account }
-      await saveAccountSession('antigravity', accountKeyOf('antigravity', session), session)
-    }
     await new Promise(resolve => setTimeout(resolve, 50))
-    assert.ok(connection.registered(), 'the subscriptions-auth Fetch routes were registered')
-    assert.deepEqual(llm.listProviders(), [{ id: 'antigravity', name: 'Google Antigravity' }])
-    assert.deepEqual((await listAccounts('antigravity')).map(entry => entry.key), ['alice', 'bob'])
-    const adapter = adapters.get('antigravity')!
-    assert.deepEqual((await adapter.listModels('antigravity')).map(model => model.id), [
-      'm1', accountModelId('alice', 'm1'), accountModelId('bob', 'm1'),
-      'm2', accountModelId('alice', 'm2'), accountModelId('bob', 'm2'),
-    ])
+    for (const account of ['a', 'b']) {
+      await saveAccountSession('codex', account, { accessToken: account, refreshToken: account, expiresAt: Date.now() + 3600_000, accountId: account })
+    }
     const call = (endpoint: string, payload: unknown) => connection.handler(endpoint, payload, new AbortController().signal)
-    const catalog = await call('providerSettings', { provider: 'antigravity', force: true })
+    const catalog = await call('providerSettings', { provider: 'codex', force: true })
     assert.ok(catalog.ok)
-    assert.deepEqual((catalog.value as { models: { id: string }[] }).models.map(model => model.id), ['m1', 'm2'])
-    assert.deepEqual((catalog.value as { tools: string[] }).tools, [])
-    assert.deepEqual((catalog.value as { accounts: unknown[] }).accounts, ['alice', 'bob'].map(key => ({ key, label: key, models: [{ id: 'm1', name: 'm1' }, { id: 'm2', name: 'm2' }] })))
-    assert.equal((await call('setProviderSettings', { provider: 'antigravity', settings: { displayName: 'Qwen', visibleModels: ['m2'] } })).ok, true)
-    assert.deepEqual(llm.listProviders(), [{ id: 'antigravity', name: 'Qwen' }])
-    assert.deepEqual((await adapter.listModels('antigravity')).map(model => model.id), [
-      'm2', accountModelId('alice', 'm2'), accountModelId('bob', 'm2'),
-    ])
-    // Status carries local visibility without fetching a catalog. Closing the
-    // manager refreshes status, so the usage panel can re-filter cached quotas.
-    const originalList = adapter.listOwnModels
-    adapter.listOwnModels = async () => { throw new Error('status must not discover models') }
-    const selection = async () => {
-      const result = await call('status', {})
-      assert.ok(result.ok)
-      return (result.value as { providers: { antigravity: { visibleModels?: string[] } } }).providers.antigravity
-    }
-    try {
-      assert.deepEqual((await selection()).visibleModels, ['m2'])
-      assert.equal((await call('setProviderSettings', { provider: 'antigravity', settings: { visibleModels: [] } })).ok, true)
-      assert.deepEqual((await selection()).visibleModels, [])
-      assert.equal((await call('setProviderSettings', { provider: 'antigravity', settings: {} })).ok, true)
-      assert.equal(Object.hasOwn(await selection(), 'visibleModels'), false)
-    } finally {
-      adapter.listOwnModels = originalList
-    }
-    assert.equal((await call('setProviderSettings', { provider: 'antigravity', settings: { tools: { image_generate: true } } })).ok, false)
+    const accounts = (catalog.value as { accounts: { key: string; models: { id: string }[] }[] }).accounts
+    assert.deepEqual(accounts.map(entry => [entry.key, entry.models.map(model => model.id)]), [['a', ['m1']], ['b', ['m1']]])
   } finally {
     await runtime.dispose()
     if (previous === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previous

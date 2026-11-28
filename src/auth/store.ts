@@ -21,14 +21,14 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { parseJsonText } from '../json-text.js'
 
 /** Provider routes this plugin can serve. */
-export type ProviderId = 'codex' | 'claude' | 'grok' | 'copilot' | 'antigravity'
+export type ProviderId = 'codex' | 'claude' | 'grok' | 'copilot'
 
 /** Every provider route, in display order. */
-export const PROVIDER_IDS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'copilot', 'antigravity']
+export const PROVIDER_IDS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'copilot']
 
 /** Short names for compact surfaces (composer gauge, notices). The Client reads them from `status`. */
 export const PROVIDER_SHORT_NAMES: Record<ProviderId, string> = {
-  codex: 'Codex', claude: 'Claude', grok: 'Grok', copilot: 'Copilot', antigravity: 'Antigravity',
+  codex: 'Codex', claude: 'Claude', grok: 'Grok', copilot: 'Copilot',
 }
 
 /** Stored ChatGPT/Codex subscription session. */
@@ -94,22 +94,6 @@ export interface CopilotSession {
   account?: string
 }
 
-/** Stored Google OAuth session for the Antigravity v1internal API. */
-export interface AntigravitySession {
-  accessToken: string
-  refreshToken: string
-  /** Epoch milliseconds at which the Google access token expires. */
-  expiresAt: number
-  /** Cloud AI Companion project required by Antigravity request envelopes. */
-  projectId: string
-  /** Google account email, for the status display. */
-  account?: string
-  /** Subscription tier observed during project discovery. */
-  plan?: string
-  /** Granted Google OAuth scopes, when the token endpoint returned them. */
-  scopes?: string
-}
-
 /** One provider's accounts: account key → session, plus the default account. */
 export interface ProviderAccounts<S> {
   /** Key of the account direct (non-pool) routes serve; the first login wins. */
@@ -125,11 +109,10 @@ export interface SessionMap {
   claude?: ProviderAccounts<ClaudeSession>
   grok?: ProviderAccounts<GrokSession>
   copilot?: ProviderAccounts<CopilotSession>
-  antigravity?: ProviderAccounts<AntigravitySession>
 }
 
 /** Any stored session, for provider-agnostic plumbing. */
-export type StoredSession = CodexSession | ClaudeSession | GrokSession | CopilotSession | AntigravitySession
+export type StoredSession = CodexSession | ClaudeSession | GrokSession | CopilotSession
 
 /** The session type one provider stores. */
 export type SessionOf<K extends ProviderId> = NonNullable<SessionMap[K]>['accounts'][string]
@@ -171,8 +154,6 @@ export function accountKeyOf(provider: ProviderId, session: StoredSession): stri
       return (session as ClaudeSession).emailAddress ?? tokenHash(session.refreshToken)
     case 'grok':
       return (session as GrokSession).account ?? tokenHash(session.refreshToken)
-    case 'antigravity':
-      return (session as AntigravitySession).account ?? tokenHash(session.refreshToken)
     case 'copilot':
       return (session as CopilotSession).account ?? tokenHash(session.refreshToken)
   }
@@ -295,6 +276,35 @@ export function authFilePath(): string {
   return dshHomePath('plugins', 'subscriptions', 'auth.json')
 }
 
+/**
+ * Routes deleted in a later release. Their stored sessions are removed at
+ * startup: a removed third-party login must not keep a refresh token on disk
+ * or keep refreshing in the background.
+ */
+export const REMOVED_PROVIDER_IDS: readonly string[] = ['antigravity']
+
+/**
+ * Delete sessions of providers this version no longer serves.
+ *
+ * Runs once at plugin startup. Logins and refreshes share the same write chain,
+ * so a concurrent write is ordered before or after this one and cannot be lost.
+ * An unreadable store rejects: `apply` logs that warning and the status read
+ * reports the file, so a token left behind is visible instead of silent.
+ */
+export async function purgeRemovedProviderSessions(path = authFilePath()): Promise<void> {
+  return serialize(path, async () => {
+    let text: string
+    try {
+      text = await readFile(path, 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+    if (!REMOVED_PROVIDER_IDS.some(provider => text.includes(`"${provider}"`))) return
+    await writeStore(await loadStore(path), path)
+  })
+}
+
 /** Store location used before the plugin was renamed; migrated on first read. */
 function legacyAuthFilePath(): string {
   return dshHomePath('plugins', 'router', 'auth.json')
@@ -311,12 +321,6 @@ function assertSessionShape(provider: ProviderId, account: string, value: unknow
     || typeof entry.expiresAt !== 'number' || !Number.isFinite(entry.expiresAt)) {
     throw new Error(
       `subscriptions auth store: entry "${provider}/${account}" is missing accessToken/refreshToken/expiresAt; fix or delete the store file`,
-    )
-  }
-  if (provider === 'antigravity'
-    && (typeof entry.projectId !== 'string' || entry.projectId.length === 0)) {
-    throw new Error(
-      'subscriptions auth store: entry "antigravity" is missing projectId; log out and complete Antigravity login again',
     )
   }
 }

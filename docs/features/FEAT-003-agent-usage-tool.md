@@ -12,7 +12,7 @@ A read-only tool, `subscription_usage`. The agent calls it before heavy work and
 
 ## Scope
 
-In: one tool, `subscription_usage`, for the OAuth providers (Codex, Claude, Grok, Copilot, Antigravity), the pasted-key providers (Z.ai, Ollama Cloud, Kimi Code, MiniMax, ClinePass, OpenRouter, NanoGPT), and OpenCode Go, whose key DSH already holds (FEAT-005). One account per provider: the account serving the session, else the default.
+In: one tool, `subscription_usage`, for the OAuth providers (Codex, Claude, Grok, Copilot), the pasted-key providers (Z.ai, Ollama Cloud, Kimi Code, MiniMax, ClinePass, OpenRouter, NanoGPT), and OpenCode Go, whose key DSH already holds (FEAT-005). One account per provider: the account serving the session, else the default.
 
 Out: starting logins, changing keys, switching accounts, redeeming resets. The tool never returns tokens, keys or the key tail.
 
