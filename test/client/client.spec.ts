@@ -9,7 +9,7 @@ import type { StoreSnapshot, UsageEntry } from '../../src/client/store.js'
 import type { AccountStatus, ProviderStatus, StatusValue, UsageProviderId } from '../../src/client/rpc.js'
 import { CREDENTIAL_PROVIDERS, KEY_PROVIDERS, USAGE_PROVIDERS } from '../../src/client/rpc.js'
 import { en } from '../../src/client/locales.js'
-import { shownWindows, tightestWindow, windowLabel } from '../../src/client/meter.js'
+import { resetText, shownWindows, tightestWindow, windowLabel } from '../../src/client/meter.js'
 import type { SubscriptionsKey } from '../../src/client/locales.js'
 import type { UsageWindow } from '../../src/providers/common.js'
 
@@ -109,6 +109,18 @@ test('AC-017: windows are named by their length, falling back to kind then limit
   assert.equal(windowLabel(t, { kind: 'other', usedPercent: 1, durationMs: 30 * D }), '30d')
   assert.equal(windowLabel(t, { kind: 'weekly', usedPercent: 1 }), '7d')
   assert.equal(windowLabel(t, { kind: 'other', usedPercent: 1 }), 'limit')
+})
+
+test('BR-011: the time cell is the reset in every pace state, never the forecast empty-at', () => {
+  const D = 24 * H
+  // Used 71% at 42% elapsed is over pace, yet the cell still shows the reset.
+  const window: UsageWindow = { kind: 'weekly', usedPercent: 71, durationMs: 7 * D, resetsAt: NOW + 2 * D + 3 * H }
+  assert.equal(resetText(t, window, NOW), 'in 2d 3h')
+  // A reset that has passed is not "in 1m"; the next poll replaces the snapshot.
+  assert.equal(resetText(t, { ...window, resetsAt: NOW - 1 }, NOW), 'resetting…')
+  // Claude reports an inactive 5 h session with no reset at all.
+  assert.equal(resetText(t, { kind: 'session', usedPercent: 0, notStarted: true }, NOW), 'not started')
+  assert.equal(resetText(t, { kind: 'weekly', usedPercent: 10 }, NOW), '')
 })
 
 test('AC-018: a pre-existing gauge:off profile keeps the composer hidden; any other legacy mode shows it', () => {

@@ -220,9 +220,19 @@ test('fetchClaudeUsage prefers the modern limits array when present', async () =
   })
   const usage = await fetchClaudeUsage(claudeSession, fetchFn)
   assert.deepEqual(usage.windows, [
-    { kind: 'session', usedPercent: 12, resetsAt: Date.parse('2026-04-08T18:59:59Z') },
+    { kind: 'session', usedPercent: 12, durationMs: 18000000, resetsAt: Date.parse('2026-04-08T18:59:59Z') },
     { kind: 'weekly', usedPercent: 40, durationMs: 604800000, resetsAt: Date.parse('2026-04-14T16:59:59Z') },
     { kind: 'weekly', scope: 'Opus', usedPercent: 7, durationMs: 604800000, resetsAt: Date.parse('2026-04-14T16:59:59Z') },
+  ])
+})
+
+test('fetchClaudeUsage: a session window the endpoint calls inactive has no reset yet', async () => {
+  const { fetchFn } = fakeFetch({
+    limits: [{ kind: 'session', percent: 0, resets_at: null, is_active: false }],
+  })
+  const usage = await fetchClaudeUsage(claudeSession, fetchFn)
+  assert.deepEqual(usage.windows, [
+    { kind: 'session', usedPercent: 0, durationMs: 18000000, notStarted: true },
   ])
 })
 

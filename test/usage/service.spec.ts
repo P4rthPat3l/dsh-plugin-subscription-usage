@@ -53,6 +53,22 @@ test('AC-006: live windows keep the endpoint\'s model-scoped lanes and plan', as
   } finally { restore() }
 })
 
+test('AC-006: a live reply without a reset keeps the endpoint reset and duration', async () => {
+  const D = 24 * 3_600_000
+  const endpoint: ProviderUsage = { supported: true, windows: [
+    { kind: 'weekly', usedPercent: 20, durationMs: 7 * D, resetsAt: 1_000_000 + 7 * D },
+  ] }
+  const { service, restore } = setup(() => Promise.resolve(endpoint))
+  try {
+    await service.read('claude', 'a1', 'poll')
+    service.observe('claude', 'a1', 's1', new Headers({ 'anthropic-ratelimit-unified-7d-utilization': '0.5' }))
+    const weekly = (await service.read('claude', 'a1', 'poll')).windows?.find(window => window.kind === 'weekly')
+    assert.equal(weekly?.usedPercent, 50)
+    assert.equal(weekly?.resetsAt, 1_000_000 + 7 * D)
+    assert.equal(weekly?.durationMs, 7 * D)
+  } finally { restore() }
+})
+
 test('AC-007: two manual refreshes 10 s apart cause one endpoint fetch', async () => {
   const { service, calls, clock, restore } = setup()
   try {

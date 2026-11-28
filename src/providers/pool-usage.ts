@@ -215,9 +215,10 @@ export class PoolUsageTracker {
     const entry = this.entries.get(key)
     if (entry !== undefined && entry.snapshot === undefined && Date.now() - entry.at < entry.cooldownMs) return undefined
     const base = entry?.snapshot ?? entry?.lastSnapshot ?? { supported: true }
+    const previous = base.windows ?? []
     const replaced = new Set(windows.map(window => window.kind))
-    const kept = (base.windows ?? []).filter(window => window.scope !== undefined || !replaced.has(window.kind))
-    const snapshot: ProviderUsage = { ...base, supported: true, windows: [...windows, ...kept] }
+    const kept = previous.filter(window => window.scope !== undefined || !replaced.has(window.kind))
+    const snapshot: ProviderUsage = { ...base, supported: true, windows: [...windows.map(window => withPreviousTiming(window, previous)), ...kept] }
     this.entries.set(key, { snapshot, at, fetchedAt: at })
     return snapshot
   }
@@ -304,6 +305,23 @@ export class PoolUsageTracker {
     }
     const exhausted = windows.some(window => window.usedPercent >= QUOTA_EXHAUSTED_PERCENT)
     return { available, urgency, fetchedAt: entry.at, ...exhausted ? { exhausted: true as const } : {} }
+  }
+}
+
+/**
+ * A live window that carries only a percent keeps the endpoint's reset and
+ * duration for the same unscoped kind. A reply normally carries the reset too;
+ * when it does not, blanking a reset the endpoint disclosed loses display
+ * information the user can trust.
+ */
+function withPreviousTiming(window: UsageWindow, previous: readonly UsageWindow[]): UsageWindow {
+  if (window.resetsAt !== undefined) return window
+  const match = previous.find(old => old.kind === window.kind && old.scope === undefined && old.resetsAt !== undefined)
+  if (match === undefined || match.resetsAt === undefined) return window
+  return {
+    ...window,
+    resetsAt: match.resetsAt,
+    ...window.durationMs !== undefined || match.durationMs === undefined ? {} : { durationMs: match.durationMs },
   }
 }
 

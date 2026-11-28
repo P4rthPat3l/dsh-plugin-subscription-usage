@@ -503,6 +503,8 @@ export interface UsageWindow {
   durationMs?: number
   /** Epoch milliseconds at which the window resets, when the provider discloses it. */
   resetsAt?: number
+  /** True when the provider reports this window has not started, so there is no reset yet. */
+  notStarted?: true
   /** Units used, when the provider counts requests instead of reporting a percent alone. */
   used?: number
   /** Units allowed in the window; set together with `used`. */

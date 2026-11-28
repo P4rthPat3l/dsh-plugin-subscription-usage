@@ -3,7 +3,6 @@
  * and the compact mini meter. All copy and colors route through the locale
  * `t` and `--dsw-alias-*` tokens.
  */
-import type { ReactNode } from 'react'
 import type { UsageWindow } from '../providers/common.js'
 import { displayPercent, pace } from '../usage/pace.js'
 import type { Pace, PaceState, QuotaDisplay } from '../usage/pace.js'
@@ -65,20 +64,25 @@ export function shortDuration(ms: number): string {
 /**
  * A short point in time in the browser's locale: "6:04 PM" today, "Wed" within
  * the week, "12 Nov" beyond. The day alone keeps the time column narrow; the
- * tooltip carries the exact reset time.
+ * tooltip carries the exact reset time. A provider's reset can land a second
+ * before the minute it means, so round before formatting: 9:29:59.9 is 9:30.
  */
 export function clockTime(at: number, now: number): string {
-  const date = new Date(at)
+  const rounded = Math.round(at / 60_000) * 60_000
+  const date = new Date(rounded)
   if (date.toDateString() === new Date(now).toDateString()) {
     return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
   }
-  if (Math.abs(at - now) < 6 * D) return date.toLocaleDateString(undefined, { weekday: 'short' })
+  if (Math.abs(rounded - now) < 6 * D) return date.toLocaleDateString(undefined, { weekday: 'short' })
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
-/** Weekday and time, for tooltips. */
-export function fullTime(at: number): string {
-  return new Date(at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+/** Weekday and time for tooltips near the current week, day and time beyond it. */
+function fullTime(at: number, now: number): string {
+  const date = new Date(Math.round(at / 60_000) * 60_000)
+  return Math.abs(at - now) < 6 * D
+    ? date.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 }
 
 /** The window's length as "5h", "7d" or "30d", rounded to a whole unit; undefined when unknown. */
@@ -179,21 +183,15 @@ export function tightestWindow(windows: readonly UsageWindow[] | undefined, now:
   return [best]
 }
 
-/** The pace bar: fill is quota, hatch is the forecast, color is the pace state. Drains in `left` mode. */
+/** The pace bar: one solid fill whose width is the quota and whose color is the pace state. Drains in `left` mode. */
 export function Bar({ window, p, display, height = 6 }: { window: UsageWindow; p: Pace; display: QuotaDisplay; height?: number }) {
   const used = p.state === 'unknown' ? 0 : p.usedPercent
   const left = display === 'left'
   const fill = left ? 100 - used : used
-  let projection: ReactNode = null
-  if (p.state === 'over' || p.state === 'tight') {
-    const end = Math.min(100, p.projectedPercent)
-    projection = <span className="dsm-proj" style={left ? { left: `${100 - end}%`, width: `${end - used}%` } : { left: `${used}%`, width: `${end - used}%` }} />
-  }
   return (
     <span className={`dsm-bar dsm-${p.state}`} style={{ height }} role="meter" aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={displayPercent(window, display) ?? 0}>
       <span className="dsm-fill" style={{ width: `${fill}%` }} />
-      {projection}
     </span>
   )
 }
@@ -203,11 +201,18 @@ function valueText(window: UsageWindow, display: QuotaDisplay): string {
   return value === undefined ? '–' : `${value}%`
 }
 
-/** The time column: when this changes next. */
-function timeText(t: T, window: UsageWindow, p: Pace, now: number): string {
-  if (p.state === 'out' && window.resetsAt !== undefined) return tf(t, 'backAt', { time: clockTime(window.resetsAt, now) })
-  if (p.state === 'over') return tf(t, 'emptyAt', { time: clockTime(p.emptyAt, now) })
-  return window.resetsAt === undefined ? '' : tf(t, 'resetsIn', { time: shortDuration(Math.max(0, window.resetsAt - now)) })
+/**
+ * The time column is always the window's reset, never the forecast: a pace
+ * forecast can empty hours before the reset, and showing that here reads as a
+ * wrong reset time. The empty-at instant stays in the tooltip and the notice.
+ */
+export function resetText(t: T, window: UsageWindow, now: number): string {
+  if (window.resetsAt !== undefined) {
+    return window.resetsAt <= now
+      ? t('resetting')
+      : tf(t, 'resetsIn', { time: shortDuration(window.resetsAt - now) })
+  }
+  return window.notStarted === true ? t('notStarted') : ''
 }
 
 function tooltip(t: T, window: ShownWindow, p: Pace, now: number): string {
@@ -221,8 +226,10 @@ function tooltip(t: T, window: ShownWindow, p: Pace, now: number): string {
     lines.push(tf(t, 'tipElapsed', { percent: Math.round(p.elapsed * 100) }))
   }
   if (p.state === 'tight') lines.push(tf(t, 'tipPace', { percent: Math.round(p.projectedPercent) }))
-  if (p.state === 'over') lines.push(tf(t, 'emptyAt', { time: fullTime(p.emptyAt) }))
-  if (window.resetsAt !== undefined) lines.push(tf(t, 'tipResets', { time: fullTime(window.resetsAt) }))
+  // Both instants are shown: the forecast says when it empties, the last line
+  // says when the window actually reopens, so the two cannot be confused.
+  if (p.state === 'over') lines.push(tf(t, 'emptyAt', { time: fullTime(p.emptyAt, now) }))
+  if (window.resetsAt !== undefined && window.resetsAt > now) lines.push(tf(t, 'tipResets', { time: fullTime(window.resetsAt, now) }))
   return lines.join('\n')
 }
 
@@ -236,7 +243,7 @@ export function WindowRow({ t, window, display, now }: { t: T; window: ShownWind
       <span className="dsm-wl" title={window.scope === undefined ? tip : `${windowLabel(t, window)}\n${tip}`}>{windowLabel(t, window)}</span>
       <span title={tip}><Bar window={window} p={p} display={display} /></span>
       <span className="dsm-wv" title={tip}>{valueText(window, display)}</span>
-      <span className="dsm-wt" title={tip}>{timeText(t, window, p, now)}</span>
+      <span className="dsm-wt" title={tip}>{resetText(t, window, now)}</span>
     </div>
   )
 }

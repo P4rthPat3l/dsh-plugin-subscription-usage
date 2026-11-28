@@ -76,7 +76,7 @@ Restart DSH. In the app, open the account menu at the bottom of the sidebar, cho
 - One subscriptions plugin per profile. Disable any other plugin that registers the `codex` adapter, or the second one fails with `DUPLICATE_ADAPTER`.
 - You sign in with the subscription account you already have. No API key is needed for the five OAuth providers. Antigravity can take its own OAuth client through the `antigravity` configuration block.
 
-To update, run `dsh plugin --profile web add dsh-plugin-subscription-usage@latest` and restart DSH. For a local build, add the tarball to the profile with `dsh plugin --profile web add /path/to/dsh-plugin-subscription-usage-0.6.0.tgz`.
+To update, run `dsh plugin --profile web add dsh-plugin-subscription-usage@latest` and restart DSH. For a local build, add the tarball to the profile with `dsh plugin --profile web add /path/to/dsh-plugin-subscription-usage-0.6.2.tgz`.
 
 ## Quick start
 
@@ -88,22 +88,22 @@ To update, run `dsh plugin --profile web add dsh-plugin-subscription-usage@lates
 
 ## Reading the meters
 
-Each meter is one quota window, such as `5h`, `7d` or `30d`. The filled part is the share shown. With **Used** selected it is the share you have spent; with **Left** selected it is the share you have left. The dashed part is a forecast: at the current rate, the window would empty before it resets. Green is calm, amber is tight, and red is over or out. A window that is out shows the time it comes back instead of a forecast.
+Each meter is one quota window, such as `5h`, `7d` or `30d`. The filled part is the share shown, in one solid color. With **Used** selected it is the share you have spent; with **Left** selected it is the share you have left. Green is calm, amber is tight, and red is over or out. The time column is always that window's reset: a countdown such as `in 5d 21h`, `resetting…` once the reset has passed, or `not started` for a window that has no reset yet. The forecast is text only: hover a row, or read the pace notice, to see when the window would empty.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/P4rthPat3l/dsh-plugin-subscription-usage/main/docs/screenshots/meters.png" alt="Diagram of a usage meter with used share, projection, reset time and pace states" width="100%">
+  <img src="https://raw.githubusercontent.com/P4rthPat3l/dsh-plugin-subscription-usage/main/docs/screenshots/meters.png" alt="Diagram of a usage meter with used share, reset time and pace states" width="100%">
 </p>
 
 **How the forecast works**
 
-- A window is **over** when the current rate would pass 100% before the reset. The meter then shows when it would empty, for example "empty Sat 9:25 AM".
+- A window is **over** when the current rate would pass 100% before the reset. The bar is red, and the tooltip and the pace notice show when it would empty, for example "empty Sat 9:25 AM"; the time column still shows the reset.
 - A window is **tight** above 85% projected use, **calm** at or below 85%, and **out** at 100% used.
-- The forecast waits for 20% of the window to pass and 3% to be used. Before that, the bar shows the used share without a projection.
-- A window with no reset time shows a plain percentage and no forecast.
+- The forecast waits for 20% of the window to pass and 3% to be used. Before that, the bar shows the used share without a forecast.
+- A window with no reset time shows a plain percentage. A window the provider calls inactive shows `not started`.
 
 ![Settings Usage page with pace-aware meters for five providers](https://raw.githubusercontent.com/P4rthPat3l/dsh-plugin-subscription-usage/main/docs/screenshots/settings-usage.png)
 
-*Settings > Usage. Account names and key tails are placeholders. The Left and Used choice changes the number and the filled part. The pace color and the forecast stay the same.*
+*Settings > Usage. Account names and key tails are placeholders. The Left and Used choice changes the number and the filled part. The pace color and the reset countdown stay the same.*
 
 **When the numbers update**
 

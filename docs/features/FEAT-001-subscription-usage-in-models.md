@@ -6,7 +6,7 @@ status: active
 implementation_status: shipped_unverified
 owner: Parth Patel
 created: 2026-11-08
-last_updated: 2026-11-08
+last_updated: 2026-11-28
 last_verified_commit: null
 version: 0.1.0
 tags:
@@ -48,7 +48,7 @@ UI reference: [design/usage-draft.html](../../design/usage-draft.html), draft v3
 
 **Problem.** The earlier subscriptions plugin keeps subscriptions on a separate Settings page and shows usage as "% used plus reset date". That answers what was spent, not whether the limit will last until reset. It refreshes every 15 minutes, so the composer pill is often stale.
 
-**Desired outcome.** Each subscription is a Models row. Each limit shows a bar whose color is its pace state, a forecast of when it empties, so the user can see at a glance whether they will run out before reset. Usage updates after every response without extra provider calls.
+**Desired outcome.** Each subscription is a Models row. Each limit shows one solid bar whose color is its pace state, so the user can see at a glance whether they will run out before reset. The time column always names the reset; the forecast empty time stays in the tooltip and the pace notice. Usage updates after every response without extra provider calls.
 
 ## 3. Scope
 
@@ -179,7 +179,7 @@ Upstream files changed for this feature: each adapter in `src/providers/{codex,c
 | Client | Slot registration and locale | `src/client/index.ts`, `src/client/locales.ts` | Current |
 | Client | Status and usage store, active-account split | `src/client/store.ts` | Current |
 | Client | Preferences over `configForms` | `src/client/prefs.ts` | Current |
-| Client | Meters, labels, times | `src/client/meter.tsx`, `src/client/styles.ts` | Current |
+| Client | Meters, labels, reset cell | `src/client/meter.tsx`, `src/client/styles.ts` | Current |
 | Client | Provider card with sign-in and Manage | `src/client/ProviderCard.tsx` | Current |
 | Host | Per-account picker entries, account badges, and exact-account routing | `src/providers/account-preferences.ts` | Current; see [FEAT-007](FEAT-007-account-models-in-picker.md) |
 | Client | Gauge and popover; the gauge measures its flex box and steps down through four details that fit | `src/client/Gauge.tsx` | Current |
@@ -200,6 +200,8 @@ Upstream files changed for this feature: each adapter in `src/providers/{codex,c
 | BR-008 | Current | Provider short names and `metered` come from the `status` response; the Client keeps no per-provider lists besides the id order | `rpc.ts` status handler, `client/rpc.ts` | `test/client/client.spec.ts` |
 | BR-009 | Current | A window is labeled by its length (5h, 7d, 30d), then by kind, then "limit" | `kindLabel` in `meter.tsx` | `test/client/client.spec.ts` |
 | BR-010 | Current | The composer gauge never wraps a provider name and never widens the dock. From widest to narrowest it shows every window, one window per provider (chosen by pace state then used percent), the first shown provider only, and the meter icon, and picks the first detail whose natural width fits the measured box | `gaugeDetail` in `Gauge.tsx`, `tightestWindow` in `meter.tsx` | `test/client/client.spec.ts` |
+| BR-011 | Current | The time column is always the window's reset: a countdown, `resetting…` once the reset has passed, or `not started` when the provider reports no reset. The forecast empty time appears only in the tooltip and the pace notice. The bar is one solid pace color with no forecast overlay | `resetText` and `Bar` in `meter.tsx` | `test/client/client.spec.ts`; visual check in the live GUI |
+| BR-012 | Current | Usage reset headers accept epoch seconds, epoch milliseconds, an ISO date or seconds-until-reset. A reset already in the past is ignored | `usageWindowsFromHeaders` in `usage/headers.ts` | `test/usage/headers.spec.ts` |
 
 ## 15. Acceptance Criteria
 
@@ -227,13 +229,14 @@ Each criterion maps to one test named with its ID.
 | AC-018 | A profile saved with `gauge: off` keeps the composer hidden; other legacy modes show it |
 | AC-019 | Copilot premium requests become one monthly window with used and limit counts; unlimited plans report none |
 | AC-020 | The gauge picks the widest of four details that fits the box it measured: every window, one window per provider, the first shown provider only, then the meter icon. A crowded gauge keeps the window whose pace state needs attention first |
+| AC-021 | The time cell shows the reset countdown in every pace state, "resetting…" after the reset passes, and "not started" for an inactive window |
 
 ### Edge cases
 
 | Case ID | Scenario | Expected behavior |
 |---|---|---|
 | CASE-001 | Copilot plan without a premium quota | No windows. A provider the Host marks unmetered shows "No usage data" |
-| CASE-002 | Window with no reset time | Plain percent and no forecast |
+| CASE-002 | Window with no reset time | Plain percent and an empty time cell; an inactive window reads "not started" |
 | CASE-003 | Model-scoped window such as Claude Opus | Settings and popover only; never on the gauge |
 | CASE-004 | Account removed while the popover is open | Its rows disappear on the next status read |
 | CASE-005 | Upstream plugin still installed | It must be disabled; both cannot register `codex` |
@@ -258,7 +261,7 @@ Each criterion maps to one test named with its ID.
 | Upstream | Existing upstream specs for retained core | `test/*.spec.ts` |
 | Manual | Install in the `web` profile and check AC-014 in the GUI | Owner check |
 
-Every AC except AC-014 has a test with its ID in the name. AC-014 needs the live page. On 2026-11-09, 741 tests passed.
+Every AC except AC-014 has a test with its ID in the name. AC-014 needs the live page. On 2026-11-28, 787 tests passed.
 
 ```bash
 pnpm build
@@ -309,3 +312,4 @@ pnpm test
 | 2026-11-08 | 0.1.0 | Composer usage became one on or off switch plus pins. The gauge stays as a meter icon on models without usage, and the popover folds other providers behind "N more". Cards have a pin button. Models has Select all and Deselect all. Provider names and metering come from `status`. Windows are labeled by length and may carry used and limit counts. Copilot shows its monthly premium-request quota | Current | Parth Patel |
 | 2026-11-08 | 0.1.0 | Removed the time tick from bars because the owner found it unclear; pace now shows through color and the empty-at time. Antigravity per-model windows merge by shared quota | Current | Parth Patel |
 | 2026-11-09 | unreleased | The composer gauge fits the dock row: it measures the box before paint and takes the widest detail that fits, from every window to one window per provider (pace state first, then used percent) to the first provider alone to the meter icon. Names never wrap and the row height never changes | Current | Parth Patel |
+| 2026-11-28 | 0.6.2 | The time column is the reset in every pace state; the empty-at forecast moved to the tooltip and the notice. The forecast hatch was removed, so the bar is one solid pace color; the forecast stays in the tooltip and the notice. Reset headers accept epoch seconds, epoch milliseconds, an ISO date or a delay, and a past reset is ignored. Claude's 5 h session keeps its 5 h duration and an inactive window reads "not started". Reset times round to the minute and carry a date when they are more than six days away | Current | Parth Patel |

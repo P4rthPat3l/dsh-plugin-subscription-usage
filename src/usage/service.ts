@@ -98,7 +98,7 @@ export class UsageService {
     }
     this.revision++
     if (provider !== 'codex' && provider !== 'claude') return false
-    const windows = usageWindowsFromHeaders(provider, headers)
+    const windows = usageWindowsFromHeaders(provider, headers, at)
     if (this.options.tracker.ingest(provider, account, windows, at) === undefined) return false
     this.live.add(`${provider}/${account}`)
     return true

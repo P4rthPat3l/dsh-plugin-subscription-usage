@@ -375,6 +375,7 @@ interface ClaudeLimitEntry {
   kind?: string
   percent?: number
   resets_at?: string
+  is_active?: boolean
   scope?: { model?: { display_name?: string } }
 }
 
@@ -391,12 +392,14 @@ function claudeLimitsWindows(value: unknown): UsageWindow[] {
       : entry.kind === 'weekly_all' || entry.kind === 'weekly_scoped' ? 'weekly' : 'other'
     const scope = entry.scope?.model?.display_name
     const resetsAt = claudeResetsAt(entry.resets_at)
+    const durationMs = kind === 'session' ? 5 * 3600_000 : kind === 'weekly' ? 7 * 24 * 3600_000 : undefined
     windows.push({
       kind,
       ...typeof scope === 'string' && scope.length > 0 ? { scope } : {},
       usedPercent: entry.percent,
-      ...kind === 'weekly' ? { durationMs: 7 * 24 * 3600_000 } : {},
+      ...durationMs === undefined ? {} : { durationMs },
       ...resetsAt === undefined ? {} : { resetsAt },
+      ...entry.is_active === false ? { notStarted: true as const } : {},
     })
   }
   return windows
