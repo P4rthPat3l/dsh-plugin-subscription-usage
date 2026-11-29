@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
-import type { GenerateOptions, ReplayEnvelope, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, ReplayEnvelope, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { AccountAwareAdapter } from './accounts.js'
 
 const REPLAY_KIND = 'subscriptions-account-replay'
+
+/** One reply's token accounting, tagged with the account that served it. */
+export type TokenUsageListener = (provider: string, account: string, usage: TokenUsage) => void
 
 /** Bind opaque provider replay to the concrete account/model behind a public route alias. */
 export async function* streamAccountWithReplay(
@@ -10,6 +13,7 @@ export async function* streamAccountWithReplay(
   options: GenerateOptions,
   account: string,
   model = options.model,
+  onUsage?: TokenUsageListener,
 ): AsyncIterable<StreamChunk> {
   const key = createHash('sha256').update(JSON.stringify([options.provider, account, model])).digest('hex')
   const messages = options.messages.map(message => {
@@ -32,6 +36,7 @@ export async function* streamAccountWithReplay(
     return { ...message, source: withoutReplay }
   })
   for await (const chunk of adapter.streamAccount({ ...options, model, messages }, account)) {
+    if (chunk.type === 'usage') onUsage?.(options.provider, account, chunk.usage)
     if (chunk.type === 'finish' && chunk.replayState !== undefined) {
       yield { ...chunk, replayState: { ...chunk.replayState, response: {
         kind: REPLAY_KIND, version: 1, key, state: chunk.replayState.response,

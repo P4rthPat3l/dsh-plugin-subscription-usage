@@ -31,13 +31,14 @@ const PATHS = {
   right: <path d="m6 4 4 4-4 4" />,
   down: <path d="m5 6.5 3 3 3-3" />,
   meter: <><path d="M2.5 11a5.5 5.5 0 0 1 11 0" /><path d="m8 11 2.6-3.2" /></>,
+  history: <><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9" /><path d="M2.5 2.5v3h3" /><path d="M8 5.3V8l2.1 1.2" /></>,
   sparkle: <path d="M8 1.5 9.4 6.6 14.5 8 9.4 9.4 8 14.5 6.6 9.4 1.5 8 6.6 6.6z" fill="currentColor" stroke="none" />,
 } as const
 
 export type IconName = keyof typeof PATHS
 
 /** One 16-unit stroke icon. */
-export function Icon({ name, size = 14, className }: { name: IconName; size?: number; className?: string }) {
+export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor"
       strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: 'none', display: 'block' }}>

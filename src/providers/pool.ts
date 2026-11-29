@@ -29,6 +29,7 @@ import { accountKey, classifyPoolFailure, memberKey, PoolHealthRegistry } from '
 import type { MemberQuota, PoolUsageTracker } from './pool-usage.js'
 import { withAbortSignal } from './common.js'
 import { streamAccountWithReplay } from './replay.js'
+import type { TokenUsageListener } from './replay.js'
 
 /** Member-selection strategy: plain priority failover or quota-aware scheduling. */
 export type PoolStrategy = 'priority' | 'quota_aware' | 'quota_normalized'
@@ -50,6 +51,8 @@ export interface PoolAdapterOptions {
   /** User-configured extra picker entries (heterogeneous fallbacks), by pool id. */
   tiers: Record<string, PoolMemberRef[]>
   onWarn: (message: string) => void
+  /** Receives each reply's token accounting for the cache line. */
+  onTokens?: TokenUsageListener
 }
 
 /** Bound on sticky-session memory; oldest entries evict past it. */
@@ -270,7 +273,7 @@ export class PoolAdapter extends LlmAdapter {
       if (adapter === undefined) continue
       tried += 1
       const iterator = streamAccountWithReplay(
-        adapter, { ...options, provider: member.provider }, member.account, member.model,
+        adapter, { ...options, provider: member.provider }, member.account, member.model, this.options.onTokens,
       )[Symbol.asyncIterator]()
       let first: IteratorResult<StreamChunk>
       const leadingUsage: StreamChunk[] = []

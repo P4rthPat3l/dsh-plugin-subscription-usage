@@ -16,6 +16,7 @@ import type {
   LlmAdapter,
   LlmModelInfo,
   LlmResolvedModelInfo,
+  TokenUsage,
 } from '@deepseek-ai/dsh-llm'
 // Type-only: activates the `ctx.tools` Context merge for the inject block.
 import type {} from '@deepseek-ai/dsh-tools'
@@ -32,6 +33,8 @@ import type {} from '@deepseek-ai/dsh-settings'
 import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { OAuthFlowManager, type OAuthAttempt } from './auth/oauth-flow.js'
 import { UsageService, type UsageReadReason } from './usage/service.js'
+import { UsageHistory } from './usage/history.js'
+import type { HistoryQuery, HistorySeries } from './usage/history.js'
 import { directoryEntries } from './models-directory.js'
 import { DeviceFlowManager, type DeviceAttempt } from './auth/device-flow.js'
 import { readFile } from 'node:fs/promises'
@@ -440,6 +443,8 @@ export class SubscriptionsAuthController implements AuthController {
     private readonly keyUsage?: KeyUsage,
     /** Usage-only providers whose key DSH already resolves (OpenCode Go). */
     private readonly credentialUsage?: CredentialUsageProvider,
+    /** Quota readings the Usage page charts, written beside the usage cache. */
+    private readonly usageHistory?: UsageHistory,
   ) {}
 
   prepareReset(account: string, signal: AbortSignal) {
@@ -463,6 +468,16 @@ export class SubscriptionsAuthController implements AuthController {
       return { ...snapshot, fetchedAt, staleAt: fetchedAt + 5 * 60_000 }
     })
     return this.poolUsage.displaySnapshotFor(provider, account, force)
+  }
+
+  history(query: HistoryQuery): Promise<HistorySeries> {
+    if (this.usageHistory === undefined) throw new BadRequest('usage history is unavailable')
+    return this.usageHistory.series(query)
+  }
+
+  async historyClear(provider: UsageProviderId, account: string): Promise<void> {
+    if (this.usageHistory === undefined) throw new BadRequest('usage history is unavailable')
+    await this.usageHistory.clear(provider, account)
   }
 
   async readImage(ref: ImageAttachmentRef, signal: AbortSignal): Promise<ImageBytesResult> {
@@ -922,8 +937,19 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
   // One tracker serves routing and display, so its negative cache guards the
-  // usage endpoints for both, with or without the pool.
-  const usageTracker = new PoolUsageTracker(fetcherFor)
+  // usage endpoints for both, with or without the pool. Every snapshot it
+  // records also lands in the history store, from a fetch or a reply's headers.
+  const usageHistory = new UsageHistory()
+  const warnHistory = (error: unknown): void => {
+    ctx.logger.warn(`dsh-plugin-subscription-usage: usage history: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const recordTokens = (provider: string, account: string, usage: TokenUsage): void => {
+    void usageHistory.recordTokens(provider, account, usage).catch(warnHistory)
+  }
+  void usageHistory.pruneStale().catch(warnHistory)
+  const usageTracker = new PoolUsageTracker(fetcherFor, (provider, account, snapshot, at) => {
+    void usageHistory.record(provider, account, snapshot, at).catch(warnHistory)
+  })
   const usage = new UsageService({
     tracker: usageTracker,
     hasEndpoint: provider => isKeyProviderId(provider) ? keyUsage.has(provider) : isCredentialProviderId(provider) ? true : usageFetchers[provider] !== undefined,
@@ -941,7 +967,7 @@ export function apply(ctx: Context, config: Config): void {
   const memberAdapters = new Map<ProviderId, AccountAwareAdapter>()
   const register = (provider: ProviderId, adapter: AccountAwareAdapter): AdapterRegistrationHandle => {
     const route = new AccountPreferencesAdapter({
-      provider, adapter, settings: preferences, pool: () => poolAdapter,
+      provider, adapter, settings: preferences, pool: () => poolAdapter, onTokens: recordTokens,
       accounts: async () => (await accountTokens.get(provider)?.list() ?? []).map(({ key, session }) => ({ key, label: accountOf(provider, session) ?? key })),
     })
     memberAdapters.set(provider, route.poolMember())
@@ -1203,6 +1229,7 @@ export function apply(ctx: Context, config: Config): void {
       families,
       tiers: poolConfig?.tiers ?? {},
       onWarn,
+      onTokens: recordTokens,
     })
   }
 
@@ -1357,6 +1384,7 @@ export function apply(ctx: Context, config: Config): void {
     usage,
     keyUsage,
     credentialUsage,
+    usageHistory,
   )
   registerAuthRpc(ctx, authController, speed, {
     get: () => proxyGetConfig(),

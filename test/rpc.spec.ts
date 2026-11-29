@@ -82,6 +82,38 @@ test('image endpoint: read failure → internal error result with the message', 
   }
 })
 
+test('history endpoint: answers the stored series and rejects an unknown window', async () => {
+  const handler = await mount()
+  const signal = new AbortController().signal
+  const result = await handler('history', { provider: 'codex', account: 'a1', window: 'session', range: '7d', offsetMinutes: 0 }, signal)
+  if (!result.ok) assert.fail(result.error.message)
+  const value: unknown = result.value
+  assert.ok(typeof value === 'object' && value !== null && 'points' in value)
+  assert.ok(Array.isArray(value.points))
+  assert.equal(value.points.length, 28)
+  assert.ok(typeof value === 'object' && value !== null && 'stats' in value)
+  const badWindow = await handler('history', { provider: 'codex', account: 'a1', window: 'month', range: '24h', offsetMinutes: 0 }, signal)
+  assert.equal(badWindow.ok, false)
+  if (!badWindow.ok) {
+    assert.equal(badWindow.error.code, 'bad-request')
+    assert.match(badWindow.error.message, /payload\.window/)
+  }
+  const badRange = await handler('history', { provider: 'codex', account: 'a1', window: 'session', range: '1y', offsetMinutes: 0 }, signal)
+  assert.equal(badRange.ok, false)
+  if (!badRange.ok) {
+    assert.equal(badRange.error.code, 'bad-request')
+    assert.match(badRange.error.message, /payload\.range/)
+  }
+  const badOffset = await handler('history', { provider: 'codex', account: 'a1', window: 'session', range: '24h', offsetMinutes: 12.5 }, signal)
+  assert.equal(badOffset.ok, false)
+  if (!badOffset.ok) {
+    assert.equal(badOffset.error.code, 'bad-request')
+    assert.match(badOffset.error.message, /payload\.offsetMinutes/)
+  }
+  const cleared = await handler('historyClear', { provider: 'codex', account: 'a1' }, signal)
+  assert.deepEqual(cleared, { ok: true, value: { ok: true } })
+})
+
 test('image endpoint: payload validation', async () => {
   const handler = await mount({ readImage: () => Promise.reject(new Error('unused')) })
   const bad = [

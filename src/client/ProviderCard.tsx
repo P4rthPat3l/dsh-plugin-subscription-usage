@@ -137,7 +137,7 @@ function CardBody({ provider, store, prefs, rpc, t }: { provider: ProviderId } &
       )}
       {mode.kind === 'manage'
         ? <ManagePanel t={t} provider={provider} status={status} rpc={rpc} onClose={() => { setMode({ kind: 'view' }); void store.refreshStatus() }}
-            onAddAccount={() => { void signIn() }} />
+            onRefresh={() => { void store.refreshStatus() }} onAddAccount={() => { void signIn() }} />
         : (
           <div className="dsm-foot">
             <button type="button" className="dsm-btn" onClick={() => { setMode({ kind: 'manage' }) }}>{t('manage')}</button>
@@ -151,7 +151,8 @@ function CardBody({ provider, store, prefs, rpc, t }: { provider: ProviderId } &
 
 const label = (account: AccountStatus): string => account.account ?? account.key
 
-function usageOf(snapshot: StoreSnapshot, provider: UsageProviderId, account: string) {
+/** The ready usage of one account, or undefined while it loads or fails. */
+export function usageOf(snapshot: StoreSnapshot, provider: UsageProviderId, account: string) {
   const entry = snapshot.usage.get(usageKey(provider, account))
   return entry?.kind === 'ready' ? entry.usage : undefined
 }
@@ -285,8 +286,8 @@ function SignIn({ t, provider, mode, rpc, onCancel, onError }: {
 
 const TOOL_LABEL = { web_search: 'toolWebSearch', image_generate: 'toolImage', video_generate: 'toolVideo', x_search: 'toolXSearch' } as const
 
-function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
-  t: T; provider: ProviderId; status: ProviderStatus; rpc: SurfaceInjected['rpc']; onClose: () => void; onAddAccount: () => void
+function ManagePanel({ t, provider, status, rpc, onClose, onRefresh, onAddAccount }: {
+  t: T; provider: ProviderId; status: ProviderStatus; rpc: SurfaceInjected['rpc']; onClose: () => void; onRefresh: () => void; onAddAccount: () => void
 }) {
   const [tab, setTab] = useState<'accounts' | 'models' | 'tools'>('accounts')
   const [loaded, setLoaded] = useState<ProviderSettingsValue | undefined>()
@@ -310,10 +311,17 @@ function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
     setError(undefined)
     try {
       await call(rpc, endpoint, { provider, account })
-      onClose()
+      // Signing out removes the row; making an account default keeps the panel
+      // and its unsaved pool and model edits.
+      if (endpoint === 'logout') onClose()
+      else onRefresh()
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     }
+  }
+  const signOut = (account: AccountStatus): void => {
+    if (!window.confirm(tf(t, 'signOutConfirm', { account: label(account) }))) return
+    void accountAction('logout', account.key)
   }
 
   const save = async (): Promise<void> => {
@@ -355,17 +363,29 @@ function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
   const toolsOn = draft?.tools ?? {}
   const shown = models.filter(m => search === '' || m.id.toLowerCase().includes(search.toLowerCase()) || m.name.toLowerCase().includes(search.toLowerCase()))
 
+  const tabs = (['accounts', 'models', 'tools'] as const).filter(id => id !== 'tools' || (loaded?.tools.length ?? 0) > 0)
   return (
     <div className="dsm-panel">
-      <div className="dsm-tabs" role="tablist">
-        {(['accounts', 'models', 'tools'] as const).filter(id => id !== 'tools' || (loaded?.tools.length ?? 0) > 0).map(id => (
-          <button key={id} type="button" role="tab" className="dsm-tab" aria-selected={tab === id} onClick={() => { setTab(id) }}>
+      <div className="dsm-tabs" role="tablist"
+        onKeyDown={event => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return
+          if (tabs.length === 0) return
+          const index = Math.max(0, tabs.indexOf(tab))
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+          event.preventDefault()
+          setTab(tabs[next]!)
+          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+        }}>
+        {tabs.map(id => (
+          <button key={id} type="button" role="tab" id={`dsm-tab-${provider}-${id}`} className="dsm-tab" aria-selected={tab === id}
+            aria-controls={tab === id ? `dsm-tabpanel-${provider}-${id}` : undefined} tabIndex={tab === id ? 0 : -1}
+            onClick={() => { setTab(id) }}>
             {t(id === 'accounts' ? 'tabAccounts' : id === 'models' ? 'tabModels' : 'tabTools')}
           </button>
         ))}
       </div>
       {tab === 'accounts' ? (
-        <>
+        <div role="tabpanel" id={`dsm-tabpanel-${provider}-accounts`} aria-labelledby={`dsm-tab-${provider}-accounts`} className="dsm-tabpanel">
           {status.accounts.map(account => (
             <div key={account.key} className="dsm-row">
               <span className="dsm-grow"><span className="dsm-ellipsis">{label(account)}</span><AccountTags t={t} account={account} status={status} /></span>
@@ -378,17 +398,16 @@ function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
                 </>
               ) : null}
               {account.isDefault ? null : (
-                <button type="button" className="dsm-btn dsm-icon" title={t('makeDefault')} aria-label={t('makeDefault')}
-                  onClick={() => { void accountAction('setDefault', account.key) }}><Icon name="star" /></button>
+                <button type="button" className="dsm-btn dsm-ghost" onClick={() => { void accountAction('setDefault', account.key) }}>{t('makeDefault')}</button>
               )}
-              <button type="button" className="dsm-btn dsm-danger" onClick={() => { void accountAction('logout', account.key) }}>{t('signOut')}</button>
+              <button type="button" className="dsm-btn dsm-danger" onClick={() => { signOut(account) }}>{t('signOut')}</button>
             </div>
           ))}
           <div className="dsm-row"><button type="button" className="dsm-btn" onClick={onAddAccount}>+ {t('addAccount')}</button></div>
-        </>
+        </div>
       ) : null}
       {tab === 'models' ? (
-        <>
+        <div role="tabpanel" id={`dsm-tabpanel-${provider}-models`} aria-labelledby={`dsm-tab-${provider}-models`} className="dsm-tabpanel">
           {loaded?.promptCacheTtlDefault === undefined ? null : (
             <>
               <div className="dsm-row">
@@ -441,10 +460,10 @@ function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
           </div>
           {models.some(model => contextLimits(model) !== undefined) ? <span className="dsm-note">{t('contextOverrideNote')}</span> : null}
           <span className="dsm-note">{tf(t, 'pickerCount', { visible: visible.size, total: models.length })}</span>
-        </>
+        </div>
       ) : null}
       {tab === 'tools' ? (
-        <>
+        <div role="tabpanel" id={`dsm-tabpanel-${provider}-tools`} aria-labelledby={`dsm-tab-${provider}-tools`} className="dsm-tabpanel">
           {(loaded?.tools ?? []).map(tool => (
             <div key={tool} className="dsm-row">
               <span className="dsm-grow">{t(TOOL_LABEL[tool])}</span>
@@ -453,7 +472,7 @@ function ManagePanel({ t, provider, status, rpc, onClose, onAddAccount }: {
             </div>
           ))}
           <span className="dsm-note">{t('toolsNote')}</span>
-        </>
+        </div>
       ) : null}
       <div className="dsm-panel-foot">
         {error === undefined ? null : <span className="dsm-card-error" role="alert">{error}</span>}

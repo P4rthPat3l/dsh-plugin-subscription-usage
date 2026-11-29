@@ -471,7 +471,7 @@ function manageHTML(p) {
   let body = ''
   if (ui.tab === 'accounts') body = p.accounts.map(a => `<div class="mrow"><span class="grow">${esc(a.email)} ${tags(a)}</span>
       <span class="note">Pool</span><button class="switch" role="switch" aria-checked="true" aria-label="Include ${esc(a.email)} in the pool"></button>
-      ${a.default ? '' : `<button class="btn icon" aria-label="Make default">${ic('star')}</button>`}<button class="btn danger">Sign out</button></div>`).join('')
+      ${a.default ? '' : `<button class="btn">Make default</button>`}<button class="btn danger">Sign out</button></div>`).join('')
     + `<div class="mrow"><span class="grow note">Failover order</span><select class="selectSm" aria-label="Pool strategy"><option>Closest reset first</option><option>Fixed order</option><option>Even pacing</option></select></div>
       <div class="mrow"><button class="btn" data-act="signin" data-p="${p.id}">+ Add account</button></div>`
   if (ui.tab === 'models') body = `<input class="input" placeholder="Search ${p.models} models">

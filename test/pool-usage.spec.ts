@@ -31,10 +31,27 @@ function trackerOf(
       provider === MEMBER.provider && account === MEMBER.account
         ? () => { calls.count += 1; return fetcher() }
         : undefined,
+    undefined,
     ttlMs,
   )
   return { tracker, calls }
 }
+
+test('the snapshot listener sees a recorded snapshot, not a cached answer', async () => {
+  const seen: ProviderUsage[] = []
+  const tracker = new PoolUsageTracker(
+    () => async () => OK_USAGE,
+    (_provider, _account, snapshot) => { seen.push(snapshot) },
+  )
+  await tracker.snapshotFor('claude', 'a1')
+  assert.equal(seen.length, 1, 'a successful fetch is reported')
+  assert.equal(seen[0]?.windows?.[0]?.usedPercent, 10)
+  await tracker.snapshotFor('claude', 'a1')
+  assert.equal(seen.length, 1, 'a fresh cache answer is not a new reading')
+  tracker.ingest('claude', 'a1', [{ kind: 'session', usedPercent: 20 }])
+  assert.equal(seen.length, 2, "a reply's headers are reported")
+  assert.equal(seen[1]?.windows?.[0]?.usedPercent, 20)
+})
 
 test('quotaFor: a 429 with retry-after is cached — the second call within the window skips the network', async () => {
   const error = new OAuthEndpointError('claude usage token endpoint error (HTTP 429)', 429, undefined, 60_000)

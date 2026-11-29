@@ -49,7 +49,7 @@ export function currentNotice(t: T, snapshot: StoreSnapshot, now: number, dismis
       const entry = snapshot.usage.get(usageKey(provider, account.key))
       if (entry?.kind !== 'ready') continue
       for (const window of entry.usage.windows ?? []) {
-        const notice = noticeFor(t, shortName(snapshot.status, provider), provider, account.key, window, now)
+        const notice = noticeFor(t, shortName(snapshot.status, provider), provider, account.account ?? account.key, account.key, window, now)
         if (notice !== undefined && !dismissed.has(notice.id)) candidates.push(notice)
       }
     }
@@ -59,13 +59,13 @@ export function currentNotice(t: T, snapshot: StoreSnapshot, now: number, dismis
   return top === undefined ? undefined : { id: top.id, tone: top.tone, text: top.text }
 }
 
-function noticeFor(t: T, name: string, provider: ProviderId, account: string, window: UsageWindow, now: number): (PaceNotice & { rank: number }) | undefined {
+function noticeFor(t: T, name: string, provider: ProviderId, accountName: string, account: string, window: UsageWindow, now: number): (PaceNotice & { rank: number }) | undefined {
   const p = pace(window, now)
   const id = `${provider}/${account}/${window.kind}/${window.scope ?? ''}/${window.resetsAt ?? ''}`
   const label = windowLabel(t, window)
-  if (p.state === 'out') return { id: `${id}/out`, tone: 'error', rank: 0, text: tf(t, 'noticeOut', { provider: name, window: label }) }
+  if (p.state === 'out') return { id: `${id}/out`, tone: 'error', rank: 0, text: tf(t, 'noticeOut', { provider: name, window: label, account: accountName }) }
   if (p.state === 'over') {
-    return { id: `${id}/over`, tone: 'warn', rank: p.emptyAt - now, text: tf(t, 'noticeEmpty', { provider: name, window: label, time: clockTime(p.emptyAt, now) }) }
+    return { id: `${id}/over`, tone: 'warn', rank: p.emptyAt - now, text: tf(t, 'noticeEmpty', { provider: name, window: label, time: clockTime(p.emptyAt, now), account: accountName }) }
   }
   return undefined
 }

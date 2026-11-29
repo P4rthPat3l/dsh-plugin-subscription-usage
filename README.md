@@ -34,7 +34,7 @@ A subscription works like any other DSH provider. Sign in with the plan you alre
 | Surface | What it does |
 |---|---|
 | **Settings > Models** | One row per subscription. Sign in, add accounts, choose models, set defaults, toggle tools. |
-| **Settings > Usage** | Pace-aware meters for every metered provider, Left and Used, pace warnings, the composer switch, pins and API keys. |
+| **Settings > Usage** | Pace-aware meters for every metered provider, Left and Used, pace warnings, the composer switch, pins and API keys. Each provider also has a 30-day history with trends, a weekly comparison and a cache share. |
 | **Composer** | A one-line gauge for the current model's provider and any pinned providers. Click it for every window, refresh and pin. |
 | **Agent** | The read-only `subscription_usage` tool returns plan, windows, pace and reset times. |
 
@@ -105,6 +105,14 @@ Each meter is one quota window, such as `5h`, `7d` or `30d`. The filled part is 
 - Opening the composer popover fetches when the snapshot is older than 60 seconds.
 - A manual refresh fetches at most once every 30 seconds per account. A failed read keeps the last snapshot, marks it stale, and waits out the provider's cooldown.
 - **Pace warnings** shows a notice when a window on the serving or default account will empty before its reset, or has run out. The meter color is separate from that switch.
+
+## Usage history
+
+Every metered provider's header has a **History** button. It opens a panel under that provider's meters with the selected window over the last **24h** as hourly columns. **7d** and **30d** switch to six-hour and daily buckets. The last column uses the live snapshot, so its value matches the meter above it, and a gap means the plugin was not recording.
+
+Beside the chart the panel shows the current rate, the range average, the peak, and the change against last week. Last week compares the 7 complete local days before today with the 7 before that, and hides until both weeks have two days of readings and the earlier week has consumption. The footer shows the cache read share and the range's token totals, and **Clear history** removes the selected account's readings and token totals after a confirmation.
+
+Readings are written at most every five minutes, with a new one when a window moves a point or resets and a six-hour heartbeat. Files live under `~/.dsh/plugins/subscriptions/usage-history/` for 30 days, and token totals under `usage-tokens/`. Both store a hash of the provider and account key, never the key, email, token or API key. History is local to this machine and is not backfilled.
 
 ## Multiple accounts
 
@@ -230,11 +238,12 @@ The plugin keeps its data under `~/.dsh/plugins/subscriptions/`.
 | `provider-settings.json` | Account aliases, visible models, context windows, tools and cache choices, mode 0600 |
 | `models.json` | Model catalogs, no secrets |
 | `proxy.json` | Proxy URL and bypass list, mode 0600 |
+| `usage-history/`, `usage-tokens/` | Quota readings and token totals, one NDJSON file per UTC day, mode 0600; account keys are hashed |
 | `images/`, `videos/` | Generated media |
 
 - Tokens and keys stay in the Host process. The browser page receives account labels, plan names, usage numbers and the last four characters of a key.
 - Usage reads and model requests go to the provider's own host. The optional proxy applies to the plugin's HTTP requests.
-- The plugin collects no analytics. Removing an account or a key removes its stored secret. Generated images and videos stay until you delete them.
+- The plugin collects no analytics. Removing an account or a key removes its stored secret. Usage history is kept for 30 days and can be cleared from its panel. Generated images and videos stay until you delete them.
 
 ## Limits and troubleshooting
 

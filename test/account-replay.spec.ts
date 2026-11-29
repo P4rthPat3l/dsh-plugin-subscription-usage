@@ -32,6 +32,20 @@ async function finishState(raw: Raw, account: string, model = 'm', messages: Req
   return finish.replayState
 }
 
+test('a reply reports its token accounting to the listener', async () => {
+  const metered = new Raw()
+  metered.streamAccount = async function* () {
+    yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 90 } }
+    yield { type: 'text-delta', index: 0, text: 'ok' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  const seen: { provider: string; account: string; read: number }[] = []
+  for await (const _chunk of streamAccountWithReplay(metered, { provider: 'codex', model: 'm', messages: [] }, 'a1', 'm', (provider, account, usage) => {
+    seen.push({ provider, account, read: usage.cacheReadTokens ?? 0 })
+  })) { /* drain the stream */ }
+  assert.deepEqual(seen, [{ provider: 'codex', account: 'a1', read: 90 }])
+})
+
 test('account replay stays with the account and model that produced it', async () => {
   const raw = new Raw()
   const state = await finishState(raw, 'a')

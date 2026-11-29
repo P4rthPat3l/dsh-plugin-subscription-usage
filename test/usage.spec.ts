@@ -8,6 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -454,4 +455,22 @@ test('usage(): with no pool tracker (pool disabled), every call hits the raw fet
   await controller.usage('codex', 'a1', new AbortController().signal)
   await controller.usage('codex', 'a1', new AbortController().signal)
   assert.equal(calls, 2, 'unchanged prior behavior when the pool usage cache is unavailable')
+})
+
+test('rule 6: history() answers from stored readings and never calls a usage fetcher', async () => {
+  let calls = 0
+  const now = Date.parse('2026-11-28T12:00:00Z')
+  const { UsageHistory } = await import('../src/usage/history.js')
+  const history = new UsageHistory(await mkdtemp(join(tmpdir(), 'usage-history-rpc-')), () => now)
+  await history.record('codex', 'a1', { supported: true, windows: [{ kind: 'session', usedPercent: 12 }] }, now - 2 * 3_600_000)
+  await history.record('codex', 'a1', { supported: true, windows: [{ kind: 'session', usedPercent: 18 }] }, now - 3_600_000)
+  const controller = new SubscriptionsAuthController(
+    new OAuthFlowManager(), new DeviceFlowManager(), () => {}, () => undefined,
+    { codex: () => { calls += 1; return Promise.resolve({ supported: true }) } },
+    undefined, undefined, {}, undefined, undefined, undefined, undefined, undefined, history,
+  )
+  const series = await controller.history({ provider: 'codex', account: 'a1', window: 'session', range: '24h', offsetMinutes: 0 })
+  assert.equal(series.points.length, 24)
+  assert.deepEqual(series.points.filter(point => point.used !== undefined).map(point => point.used), [12, 18])
+  assert.equal(calls, 0, 'a history read is disk only')
 })

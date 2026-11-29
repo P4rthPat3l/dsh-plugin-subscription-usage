@@ -6,7 +6,8 @@ import { DEFAULT_PREFS, parsePrefs } from '../../src/client/prefs.js'
 import type { UsagePreferencesView } from '../../src/client/prefs.js'
 import { splitAccounts, usageKey } from '../../src/client/store.js'
 import type { StoreSnapshot, UsageEntry } from '../../src/client/store.js'
-import type { AccountStatus, ProviderStatus, StatusValue, UsageProviderId } from '../../src/client/rpc.js'
+import type { AccountStatus, DisplayUsage, ProviderStatus, StatusValue, UsageProviderId } from '../../src/client/rpc.js'
+import { defaultHistoryRange, historyPeak, shouldReadHistory, tokenCount, withLiveReading } from '../../src/client/Usage.js'
 import { CREDENTIAL_PROVIDERS, KEY_PROVIDERS, USAGE_PROVIDERS } from '../../src/client/rpc.js'
 import { en } from '../../src/client/locales.js'
 import { resetText, shownWindows, tightestWindow, windowLabel } from '../../src/client/meter.js'
@@ -33,6 +34,57 @@ function snapshot(providers: Partial<Record<UsageProviderId, ProviderStatus>>, u
 }
 
 const prefs = (over: Partial<UsagePreferencesView>): UsagePreferencesView => ({ ...DEFAULT_PREFS, ...over })
+
+test('the History range defaults to the window kind', () => {
+  assert.equal(defaultHistoryRange('session'), '24h', 'a 5h window opens on a day of hours')
+  assert.equal(defaultHistoryRange('weekly'), '7d', 'a weekly window opens on a week')
+  assert.equal(defaultHistoryRange('other'), '30d', 'any other window opens on a month')
+})
+
+test('the footer token counts are short and readable', () => {
+  assert.equal(tokenCount(0), '0')
+  assert.equal(tokenCount(940), '940')
+  assert.equal(tokenCount(8_200), '8.2K')
+  assert.equal(tokenCount(12_400), '12K')
+  assert.equal(tokenCount(999_499), '999K')
+  assert.equal(tokenCount(999_500), '1.0M')
+  assert.equal(tokenCount(9_800_000), '9.8M')
+  assert.equal(tokenCount(12_000_000), '12M')
+})
+
+test('rule 11: a changed selection reads at once, a usage nudge waits out the floor', () => {
+  const previous = { key: 'claude|a1|session|24h|0', at: 1_000_000 }
+  assert.equal(shouldReadHistory(previous, 'claude|a1|session|7d|0', 1_000_001), true, 'a range change reads at once')
+  assert.equal(shouldReadHistory(previous, previous.key, 1_000_000 + 30_000), false, 'a nudge inside the floor is dropped')
+  assert.equal(shouldReadHistory(previous, previous.key, 1_000_000 + 60_000), true, 'a nudge at the floor reads')
+})
+
+test('the peak includes the live reading, so it never trails the current value', () => {
+  assert.equal(historyPeak(60, [{ at: 0, used: 62 }]), 62, 'a newer live value raises the stored peak')
+  assert.equal(historyPeak(60, []), 60, 'with no points the stored peak stands')
+  assert.equal(historyPeak(undefined, [{ at: 0, used: 40 }]), 40, 'points stand in when the Host reports no peak')
+  assert.equal(historyPeak(undefined, []), undefined, 'no readings means no peak')
+})
+
+test('rule 10: the current bucket takes the live reading only when it is newer than the stored one', () => {
+  const first = Date.parse('2026-11-08T00:00:00Z')
+  const points = Array.from({ length: 24 }, (_, index) => index === 23
+    ? { at: first + 23 * H, used: 40, sampleAt: first + 23 * H + 30 * 60_000 }
+    : { at: first + index * H, used: 10 })
+  const usage = (fetchedAt: number, usedPercent = 68): DisplayUsage => ({ supported: true, fetchedAt, windows: [{ kind: 'session', usedPercent }] })
+  const live = withLiveReading(points, usage(first + 23 * H + 45 * 60_000), 'session')
+  assert.equal(live.live, true, 'a reading newer than the stored sample is the end value')
+  assert.equal(live.points[23]?.used, 68)
+  assert.equal(live.points[22]?.used, 10, 'earlier buckets keep their stored readings')
+  const older = withLiveReading(points, usage(first + 23 * H + 10 * 60_000), 'session')
+  assert.equal(older.live, false, 'a reading older than the stored sample does not replace it')
+  assert.equal(older.points[23]?.used, 40)
+  const beforeBucket = withLiveReading(points, usage(first + 23 * H - 10 * 60_000), 'session')
+  assert.equal(beforeBucket.live, false, 'a reading older than the current bucket does not replace it')
+  const weekly = withLiveReading(points, { supported: true, fetchedAt: first + 24 * H, windows: [{ kind: 'weekly', usedPercent: 90 }] }, 'session')
+  assert.equal(weekly.live, false, 'another window kind is not the charted one')
+  assert.equal(withLiveReading(points, undefined, 'session').live, false, 'no live snapshot keeps the stored series')
+})
 
 test('AC-011: the active account is the one that served last, and the rest fold', () => {
   const status = provider([account('a', true), account('b'), account('c')], 'b')

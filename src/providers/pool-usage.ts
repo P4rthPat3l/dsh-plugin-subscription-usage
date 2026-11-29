@@ -91,6 +91,8 @@ export class PoolUsageTracker {
 
   constructor(
     private readonly fetcherFor: (provider: UsageProviderId, account: string) => (() => Promise<ProviderUsage>) | undefined,
+    /** Called with every snapshot this cache records: a successful fetch or header ingestion. */
+    private readonly onSnapshot?: (provider: UsageProviderId, account: string, snapshot: ProviderUsage, at: number) => void,
     private readonly ttlMs = USAGE_TTL_MS,
   ) {}
 
@@ -118,7 +120,7 @@ export class PoolUsageTracker {
         const quota = this.score(member, entry, normalized)
         if (fresh) return quota
         if (!quota.exhausted && entry.at !== Number.NEGATIVE_INFINITY) {
-          void this.refresh(key, fetcher).catch(() => undefined)
+          void this.refresh(member.provider, member.account, fetcher).catch(() => undefined)
           return quota
         }
         // A reset may have restored the subscription since the last lookup.
@@ -128,7 +130,7 @@ export class PoolUsageTracker {
       // The cooldown expired: fall through to a fresh, blocking attempt.
     }
     try {
-      const snapshot = await this.refresh(key, fetcher)
+      const snapshot = await this.refresh(member.provider, member.account, fetcher)
       return this.score(member, { snapshot, at: Date.now() }, normalized)
     } catch (error: unknown) {
       return this.failedQuota(member, error, entry?.snapshot ?? entry?.lastSnapshot)
@@ -175,7 +177,7 @@ export class PoolUsageTracker {
       }
     }
     try {
-      return await this.refresh(key, fetcher)
+      return await this.refresh(provider, account, fetcher)
     } catch (error: unknown) {
       // Same fallback as the already-cooling-down branch above, for the
       // fetch that just failed on THIS call: `refresh` recorded whatever
@@ -220,6 +222,7 @@ export class PoolUsageTracker {
     const kept = previous.filter(window => window.scope !== undefined || !replaced.has(window.kind))
     const snapshot: ProviderUsage = { ...base, supported: true, windows: [...windows.map(window => withPreviousTiming(window, previous)), ...kept] }
     this.entries.set(key, { snapshot, at, fetchedAt: at })
+    this.onSnapshot?.(provider, account, snapshot, at)
     return snapshot
   }
 
@@ -257,7 +260,8 @@ export class PoolUsageTracker {
    * member rejoins routing the instant its login is fixed, rather than
    * waiting out a stale cooldown.
    */
-  private refresh(key: string, fetcher: () => Promise<ProviderUsage>): Promise<ProviderUsage> {
+  private refresh(provider: UsageProviderId, account: string, fetcher: () => Promise<ProviderUsage>): Promise<ProviderUsage> {
+    const key = provider + '/' + account
     let pending = this.inflight.get(key)
     if (pending === undefined) {
       // Captured before the fetch starts: whichever real snapshot is on
@@ -272,6 +276,7 @@ export class PoolUsageTracker {
         (snapshot) => {
           const fetchedAt = Date.now()
           this.entries.set(key, { snapshot, at: fetchedAt, fetchedAt })
+          this.onSnapshot?.(provider, account, snapshot, fetchedAt)
           return snapshot
         },
         (error: unknown) => {

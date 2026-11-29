@@ -15,6 +15,7 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { PROVIDER_IDS, PROVIDER_SHORT_NAMES, type ProviderId } from './store.js'
 import type { ProviderUsage } from '../providers/common.js'
 import type { UsageReadReason } from '../usage/service.js'
+import type { HistoryQuery, HistoryRange, HistorySeries, HistoryWindowKind } from '../usage/history.js'
 import { isCredentialProviderId, isKeyProviderId, KEY_ACCOUNT, KEY_PROVIDER_IDS } from '../usage-providers/index.js'
 import type { CredentialProviderId, CredentialProviderView, KeyProviderId, KeyProviderView, UsageProviderId } from '../usage-providers/index.js'
 import type { ProxyConfigView, ProxyDraft, ProxyInput, ProxyTestResult } from '../http.js'
@@ -40,7 +41,7 @@ export const SUBSCRIPTIONS_AUTH_PREFIX = 'subscriptions-auth.'
  */
 export const SUBSCRIPTIONS_AUTH_ENDPOINTS = [
   'providerSettings', 'setProviderSettings',
-  'status', 'login', 'manual', 'cancel', 'logout', 'setDefault', 'usage',
+  'status', 'login', 'manual', 'cancel', 'logout', 'setDefault', 'usage', 'history', 'historyClear',
   'image', 'video', 'prepareReset', 'consumeReset',
   'speed', 'setSpeed',
   'proxyGet', 'proxySet', 'proxyTest',
@@ -231,6 +232,14 @@ export interface AuthController {
    * @throws when logged out or the usage lookup fails.
    */
   usage(provider: UsageProviderId, account: string, signal: AbortSignal, force?: boolean, reason?: UsageReadReason): Promise<ProviderUsage>
+  /**
+   * Stored quota readings of one account and window over one range.
+   * @returns the range in that range's buckets (1 hour, 6 hours, 1 day) and the
+   *   stats beside it; this never calls a provider.
+   */
+  history?(query: HistoryQuery): Promise<HistorySeries>
+  /** Drop one account's stored readings and token lines. */
+  historyClear?(provider: UsageProviderId, account: string): Promise<void>
   /**
    * Read one image attachment's bytes for inline display.
    * @param ref - the full durable reference (`readImage` verifies against it).
@@ -478,6 +487,33 @@ function readReason(payload: unknown): UsageReadReason | undefined {
   return reason
 }
 
+/** Validate the history endpoint's window kind. */
+function readHistoryWindow(payload: unknown): HistoryWindowKind {
+  const window = (payload as Record<string, unknown>).window
+  if (window !== 'session' && window !== 'weekly' && window !== 'other') {
+    throw new BadRequest('payload.window must be "session", "weekly" or "other"')
+  }
+  return window
+}
+
+/** Validate the history endpoint's range. */
+function readHistoryRange(payload: unknown): HistoryRange {
+  const range = (payload as Record<string, unknown>).range
+  if (range !== '24h' && range !== '7d' && range !== '30d') {
+    throw new BadRequest('payload.range must be "24h", "7d" or "30d"')
+  }
+  return range
+}
+
+/** Validate the history endpoint's local offset from UTC, in minutes. */
+function readHistoryOffset(payload: unknown): number {
+  const offset = (payload as Record<string, unknown>).offsetMinutes
+  if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < -720 || offset > 840) {
+    throw new BadRequest('payload.offsetMinutes must be whole minutes from -720 to 840')
+  }
+  return offset
+}
+
 /** Validate the status endpoint's optional session id. */
 function readOptionalSessionId(payload: unknown): string | undefined {
   if (payload === null || typeof payload !== 'object') return undefined
@@ -660,6 +696,20 @@ async function dispatch(
       const provider = readUsageProvider(payload)
       return ok(await controller.usage(provider, readString(payload, 'account'), signal, readForce(payload), readReason(payload)))
     }
+    case 'history': {
+      if (!controller.history) throw new BadRequest('usage history is unavailable')
+      return ok(await controller.history({
+        provider: readUsageProvider(payload),
+        account: readString(payload, 'account'),
+        window: readHistoryWindow(payload),
+        range: readHistoryRange(payload),
+        offsetMinutes: readHistoryOffset(payload),
+      }))
+    }
+    case 'historyClear':
+      if (!controller.historyClear) throw new BadRequest('usage history is unavailable')
+      await controller.historyClear(readUsageProvider(payload), readString(payload, 'account'))
+      return ok({ ok: true })
     case 'keysSet': {
       if (!controller.setKey) throw new BadRequest('API key usage is unavailable')
       await controller.setKey(readKeyProvider(payload), readString(payload, 'key'))

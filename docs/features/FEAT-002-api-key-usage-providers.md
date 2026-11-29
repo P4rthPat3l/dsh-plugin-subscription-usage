@@ -47,7 +47,7 @@ Out of scope: routing chat requests through these providers, cookie or browser-s
 
 1. Open Settings, Usage. Under the provider blocks a row reads "Add a provider" with available unconfigured providers.
 2. Pick one, paste the key, save. The plugin checks it by fetching usage once. A bad key shows the error and stores nothing.
-3. The provider block appears with its meters, Refresh, Pin and a "Remove key" action.
+3. The provider block appears with its meters, Refresh, Pin and a "Remove key" action. Removing a key asks for confirmation, because the key must be pasted again.
 4. Pinned providers show in the composer gauge like the OAuth ones.
 
 ## 9. Data Flow

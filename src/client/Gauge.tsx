@@ -205,7 +205,7 @@ function GaugeBody({ store, prefs, t, sessionId, currentModel, openSettings }: G
   return (
     <span className="dsm-gauge-slot" ref={slot}>
       <button ref={anchor} type="button" className="dsm-gauge" aria-expanded={open} aria-haspopup="dialog" aria-label={t('usageLabel')}
-        title={shown.length === 0 || detail === 'icon' ? t('usageLabel') : undefined} onClick={toggle}>
+        title={t('usageLabel')} onClick={toggle}>
         {shown.length === 0 || detail === 'icon' ? <Icon name="meter" /> : (
           <Meters t={t} snapshot={snapshot} prefView={prefView} now={now}
             shown={detail === 'current' ? shown.slice(0, 1) : shown} tight={detail !== 'full'} />
@@ -226,7 +226,7 @@ function GaugeBody({ store, prefs, t, sessionId, currentModel, openSettings }: G
       )}
       {open ? createPortal(
         <Popover t={t} store={store} prefs={prefs} snapshot={snapshot} prefView={prefView} shown={shown} now={now}
-          anchor={anchor} onClose={() => { setOpen(false); anchor.current?.focus() }}
+          anchor={anchor} onClose={restoreFocus => { setOpen(false); if (restoreFocus) anchor.current?.focus() }}
           {...openSettings === undefined ? {} : { onOpenSettings: () => { setOpen(false); openSettings() } }} />,
         document.body,
       ) : null}
@@ -252,9 +252,10 @@ function Meters({ t, snapshot, prefView, shown, now, tight = false }: {
 
 function Popover({ t, store, prefs, snapshot, prefView, shown, now, anchor, onClose, onOpenSettings }: {
   t: T; store: SurfaceInjected['store']; prefs: SurfaceInjected['prefs']; snapshot: StoreSnapshot; prefView: UsagePreferencesView
-  shown: ProviderId[]; now: number; anchor: React.RefObject<HTMLButtonElement | null>; onClose: () => void; onOpenSettings?: () => void
+  shown: ProviderId[]; now: number; anchor: React.RefObject<HTMLButtonElement | null>; onClose: (restoreFocus: boolean) => void; onOpenSettings?: () => void
 }) {
   const panel = useRef<HTMLDivElement>(null)
+  const focused = useRef(false)
   const [position, setPosition] = useState<{ left: number; top: number } | undefined>()
   const [openSections, setOpenSections] = useState(() => new Set<ProviderId>(shown))
   const [othersOpen, setOthersOpen] = useState(false)
@@ -276,13 +277,21 @@ function Popover({ t, store, prefs, snapshot, prefView, shown, now, anchor, onCl
     return () => { window.removeEventListener('resize', place) }
   }, [anchor, openSections, openMore, othersOpen, snapshot])
 
+  // The dialog is portaled after the composer in the document, so opening it
+  // moves focus inside; otherwise Tab would skip the whole panel. It starts
+  // hidden until `place` runs, and a hidden element cannot take focus.
   useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose() }
+    if (position === undefined || focused.current) return
+    focused.current = true
+    panel.current?.focus({ preventScroll: true })
+  }, [position])
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose(true) }
     const onPointer = (event: PointerEvent): void => {
       const target = event.target
       if (!(target instanceof Node)) return
       if (panel.current?.contains(target) === true || anchor.current?.contains(target) === true) return
-      onClose()
+      onClose(false)
     }
     document.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onPointer, true)
@@ -290,6 +299,22 @@ function Popover({ t, store, prefs, snapshot, prefView, shown, now, anchor, onCl
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onPointer, true)
     }
+  }, [anchor, onClose])
+  // Tabbing out closes the panel without pulling focus back to the trigger.
+  useEffect(() => {
+    const el = panel.current
+    if (el === null) return
+    // Tabbing out of the portaled panel lands on the page body first, where the
+    // related target is null; that still means the user left the panel.
+    const onFocusOut = (event: FocusEvent): void => {
+      const next = event.relatedTarget
+      // Focus returning to the trigger is a click on it, which toggles the panel;
+      // closing here would make that click close and reopen it.
+      if (next instanceof Node && (el.contains(next) || anchor.current?.contains(next) === true)) return
+      onClose(false)
+    }
+    el.addEventListener('focusout', onFocusOut)
+    return () => { el.removeEventListener('focusout', onFocusOut) }
   }, [anchor, onClose])
 
   const { others } = popoverProviders(shown, snapshot)
@@ -315,7 +340,7 @@ function Popover({ t, store, prefs, snapshot, prefView, shown, now, anchor, onCl
         <div className="dsm-psec-head">
           <button type="button" className="dsm-fold" aria-expanded={sectionOpen} onClick={() => { setOpenSections(s => toggleIn(s, provider)) }}>
             <span className="dsm-fold-name"><Icon name="right" size={12} className="dsm-chev" /><span className="dsm-psec-name">{shortName(snapshot.status, provider)}</span></span>
-            {sectionOpen ? <span /> : <Minis t={t} windows={windowsOf(snapshot, provider)} display={prefView.display} now={now} />}
+            {sectionOpen ? <span /> : <Minis t={t} windows={windowsOf(snapshot, provider)} display={prefView.display} now={now} tight />}
           </button>
           <button type="button" className="dsm-btn dsm-icon dsm-sm dsm-pin" aria-pressed={pinned} title={pinLabel} aria-label={pinLabel}
             onClick={() => { void prefs.togglePinned(provider) }}>
@@ -348,14 +373,19 @@ function Popover({ t, store, prefs, snapshot, prefView, shown, now, anchor, onCl
   }
 
   return (
-    <div ref={panel} className="dsm-pop" role="dialog" aria-label={t('usageLabel')}
+    <div ref={panel} className="dsm-pop" role="dialog" aria-label={t('usageLabel')} tabIndex={-1}
       style={position === undefined ? { visibility: 'hidden', left: 0, top: 0 } : { left: position.left, top: position.top }}>
       <div className="dsm-pop-head">
         <b>{t('usage')}</b>
-        <button type="button" className={`dsm-btn dsm-icon${refreshing ? ' dsm-spinning' : ''}`} disabled={refreshing || cooling}
+        <button type="button" className={`dsm-btn dsm-icon${refreshing ? ' dsm-spinning' : ''}${cooling ? ' dsm-cooling' : ''}`}
+          aria-disabled={refreshing || cooling}
           title={cooling ? tf(t, 'refreshedWait', { seconds: Math.ceil((30_000 - (now - (manualAt ?? now))) / 1000) }) : t('refreshNow')}
           aria-label={t('refreshNow')}
-          onClick={() => { setManualAt(Date.now()); void store.refreshUsage('manual') }}>
+          onClick={() => {
+            if (refreshing || cooling) return
+            setManualAt(Date.now())
+            void store.refreshUsage('manual')
+          }}>
           <Icon name={cooling && !refreshing ? 'check' : 'refresh'} />
         </button>
         {onOpenSettings === undefined ? null : (

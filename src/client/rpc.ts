@@ -9,9 +9,10 @@ import type { ProviderId } from '../auth/store.js'
 import type { CredentialProviderId, KeyProviderId, KeyProviderView } from '../usage-providers/index.js'
 import type { ClaudePromptCacheTtlSetting, ProviderPreferences, SubscriptionTool } from '../provider-settings.js'
 import type { DisplayUsage, UsageReadReason } from '../usage/service.js'
+import type { HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind } from '../usage/history.js'
 import type { ProxyConfigView, ProxyInput, ProxyTestResult } from '../http.js'
 
-export type { CredentialProviderId, KeyProviderId, KeyProviderView, AccountStatus, ProviderStatus, ProviderId, ProviderPreferences, DisplayUsage, UsageReadReason, ProxyConfigView, ProxyTestResult }
+export type { CredentialProviderId, KeyProviderId, KeyProviderView, AccountStatus, ProviderStatus, ProviderId, ProviderPreferences, DisplayUsage, UsageReadReason, HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind, ProxyConfigView, ProxyTestResult }
 
 /** Every provider this plugin can route, in Models-page order. Names and metering come from `status`. */
 export const PROVIDERS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'copilot']
@@ -80,6 +81,8 @@ export class SubscriptionsAuthError extends Error {}
 export interface Endpoints {
   status: [{ sessionId?: string }, StatusValue]
   usage: [{ provider: UsageProviderId; account: string; reason: UsageReadReason }, DisplayUsage]
+  history: [{ provider: UsageProviderId; account: string; window: HistoryWindowKind; range: HistoryRange; offsetMinutes: number }, HistorySeries]
+  historyClear: [{ provider: UsageProviderId; account: string }, { ok: true }]
   keysSet: [{ provider: KeyProviderId; key: string }, { ok: true }]
   keysRemove: [{ provider: KeyProviderId }, { ok: true }]
   login: [{ provider: ProviderId; method?: 'oauth' | 'keychain' }, { authorizeUrl: string; userCode?: string }]
