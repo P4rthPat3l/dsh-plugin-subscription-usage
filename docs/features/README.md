@@ -10,3 +10,4 @@
 | [FEAT-006](FEAT-006-codex-context-window-override.md) | Codex context window override in Models | active | shipped_unverified | Parth Patel |
 | [FEAT-007](FEAT-007-account-models-in-picker.md) | Account models in the model picker | active | shipped_unverified | Parth Patel |
 | [FEAT-008](FEAT-008-usage-history.md) | Usage history and trends | active | shipped_unverified | Parth Patel |
+| [FEAT-009](FEAT-009-codex-reset-credits.md) | Codex reset credits | active | shipped_unverified | Parth Patel |

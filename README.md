@@ -34,7 +34,7 @@ A subscription works like any other DSH provider. Sign in with the plan you alre
 | Surface | What it does |
 |---|---|
 | **Settings > Models** | One row per subscription. Sign in, add accounts, choose models, set defaults, toggle tools. |
-| **Settings > Usage** | Pace-aware meters for every metered provider, Left and Used, pace warnings, the composer switch, pins and API keys. Each provider also has a 30-day history with trends, a weekly comparison and a cache share. |
+| **Settings > Usage** | Pace-aware meters for every metered provider, Left and Used, pace warnings, the composer switch, pins and API keys. Each provider also has a 30-day history with trends, a weekly comparison and a cache share. A Codex account with a banked reset shows a **Reset credit** row that spends one after an inline confirmation. |
 | **Composer** | A one-line gauge for the current model's provider and any pinned providers. Click it for every window, refresh and pin. |
 | **Agent** | The read-only `subscription_usage` tool returns plan, windows, pace and reset times. |
 
@@ -105,6 +105,12 @@ Each meter is one quota window, such as `5h`, `7d` or `30d`. The filled part is 
 - Opening the composer popover fetches when the snapshot is older than 60 seconds.
 - A manual refresh fetches at most once every 30 seconds per account. A failed read keeps the last snapshot, marks it stale, and waits out the provider's cooldown.
 - **Pace warnings** shows a notice when a window on the serving or default account will empty before its reset, or has run out. The meter color is separate from that switch.
+
+## Codex reset credits
+
+Codex can grant a banked full reset that clears both the 5h and weekly limits. When an account has one, **Settings > Usage** shows a **Reset credit** row under its meters with the count and the earliest expiry. **Use reset** opens an inline confirmation, then spends one credit.
+
+The server decides whether the usage needs a reset. If it refuses, the row says no reset was used and keeps the credit. The row is hidden when the account has none. A failed reset lookup shows an unavailable line while the meters keep working.
 
 ## Usage history
 
@@ -248,6 +254,8 @@ The plugin keeps its data under `~/.dsh/plugins/subscriptions/`.
 ## Limits and troubleshooting
 
 **Usage unavailable.** Copilot, Grok, Z.ai, Ollama Cloud, Kimi Code, ClinePass, OpenRouter, NanoGPT and OpenCode Go usage comes from endpoints the vendors do not document. The endpoint can change without notice, and the row then shows **Usage unavailable** while the provider itself keeps working.
+
+**Reset credit unavailable.** The Codex reset endpoints are private, like the usage endpoints. If the lookup fails, ordinary usage still shows and the reset row says availability could not be checked. The header refresh retries.
 
 **No windows for Copilot.** A Copilot plan without a premium request quota has nothing to meter. Chat and completion limits that report as unlimited are not shown.
 

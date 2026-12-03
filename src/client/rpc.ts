@@ -11,8 +11,10 @@ import type { ClaudePromptCacheTtlSetting, ProviderPreferences, SubscriptionTool
 import type { DisplayUsage, UsageReadReason } from '../usage/service.js'
 import type { HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind } from '../usage/history.js'
 import type { ProxyConfigView, ProxyInput, ProxyTestResult } from '../http.js'
+import type { ResetConfirmation } from '../providers/reset-redemption.js'
+import type { ResetConsumeOutcome } from '../providers/common.js'
 
-export type { CredentialProviderId, KeyProviderId, KeyProviderView, AccountStatus, ProviderStatus, ProviderId, ProviderPreferences, DisplayUsage, UsageReadReason, HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind, ProxyConfigView, ProxyTestResult }
+export type { CredentialProviderId, KeyProviderId, KeyProviderView, AccountStatus, ProviderStatus, ProviderId, ProviderPreferences, DisplayUsage, UsageReadReason, HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind, ProxyConfigView, ProxyTestResult, ResetConfirmation, ResetConsumeOutcome }
 
 /** Every provider this plugin can route, in Models-page order. Names and metering come from `status`. */
 export const PROVIDERS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'copilot']
@@ -81,6 +83,8 @@ export class SubscriptionsAuthError extends Error {}
 export interface Endpoints {
   status: [{ sessionId?: string }, StatusValue]
   usage: [{ provider: UsageProviderId; account: string; reason: UsageReadReason }, DisplayUsage]
+  prepareReset: [{ account: string }, ResetConfirmation]
+  consumeReset: [{ account: string; ticket: string }, ResetConsumeOutcome]
   history: [{ provider: UsageProviderId; account: string; window: HistoryWindowKind; range: HistoryRange; offsetMinutes: number }, HistorySeries]
   historyClear: [{ provider: UsageProviderId; account: string }, { ok: true }]
   keysSet: [{ provider: KeyProviderId; key: string }, { ok: true }]

@@ -432,6 +432,22 @@ test('usage(): a manual (forced) refresh is the "retry now" that clears the acco
   assert.deepEqual(recovered, ['codex/a1'])
 })
 
+test('consumeReset(): returns the backend outcome to the RPC', async () => {
+  const { ResetRedemption } = await import('../src/providers/reset-redemption.js')
+  const resetRedemption = new ResetRedemption(
+    async () => ({ supported: true, windows: [], resetCredits: [{ id: 'credit' }] }),
+    async () => 'nothing_to_reset',
+    () => {},
+  )
+  const controller = new SubscriptionsAuthController(
+    new OAuthFlowManager(), new DeviceFlowManager(), () => {}, () => undefined,
+    { codex: unreachableFetcher }, undefined, undefined, {}, resetRedemption,
+  )
+  const signal = new AbortController().signal
+  const confirmation = await controller.prepareReset('a1', signal)
+  assert.equal(await controller.consumeReset('a1', confirmation.ticket, signal), 'nothing_to_reset')
+})
+
 test('usage(): pool cache and RPC preserve reset credits and optional errors', async () => {
   let snapshot: ProviderUsage = { supported: true, windows: [], resetCredits: [{ expiresAt: 1791152194306 }] }
   const tracker = new PoolUsageTracker(() => async () => snapshot)

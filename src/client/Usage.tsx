@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { displayPercent, pace } from '../usage/pace.js'
 import type { QuotaDisplay } from '../usage/pace.js'
 import { call, KEY_PROVIDERS } from './rpc.js'
-import type { AccountStatus, DisplayUsage, HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind, KeyProviderId } from './rpc.js'
+import type { AccountStatus, DisplayUsage, HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind, KeyProviderId, ResetConfirmation, ResetConsumeOutcome } from './rpc.js'
 import { splitAccounts, usageKey } from './store.js'
 import type { StoreSnapshot } from './store.js'
 import { Account, usageOf } from './ProviderCard.js'
@@ -136,8 +136,10 @@ function UsageBody({ store, prefs, rpc, t }: Omit<SurfaceInjected, never>) {
               </button>
             </div>
             {keyError?.provider === provider ? <span className="dsm-card-error" role="alert" style={{ display: 'block' }}>{keyError.message}</span> : null}
-            <Account t={t} provider={provider} account={split.active} status={status} snapshot={snapshot} prefs={view} now={now} compact />
-            {split.rest.map(account => <Account key={account.key} t={t} provider={provider} account={account} status={status} snapshot={snapshot} prefs={view} now={now} compact />)}
+            <Account t={t} provider={provider} account={split.active} status={status} snapshot={snapshot} prefs={view} now={now} compact
+              footer={provider === 'codex' ? <ResetCredits t={t} rpc={rpc} store={store} provider={provider} account={split.active.key} snapshot={snapshot} now={now} /> : undefined} />
+            {split.rest.map(account => <Account key={account.key} t={t} provider={provider} account={account} status={status} snapshot={snapshot} prefs={view} now={now} compact
+              footer={provider === 'codex' ? <ResetCredits t={t} rpc={rpc} store={store} provider={provider} account={account.key} snapshot={snapshot} now={now} /> : undefined} />)}
             {openHistory?.provider === provider ? (
               <HistoryPanel t={t} rpc={rpc} provider={provider} accounts={status.accounts} activeAccount={split.active.key}
                 defaultKind={openHistory.kind} snapshot={snapshot} display={view.display}
@@ -148,6 +150,149 @@ function UsageBody({ store, prefs, rpc, t }: Omit<SurfaceInjected, never>) {
       })}
       <AddProvider t={t} store={store} rpc={rpc} unconfigured={KEY_PROVIDERS.filter(id => snapshot.status?.keyProviders?.find(v => v.id === id)?.configured !== true)} names={snapshot.status?.keyProviders ?? []} />
     </section>
+  )
+}
+
+/** The date a reset expires, in the browser's locale. */
+function resetDate(at: number): string {
+  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/**
+ * The Codex reset row under one account's meters. It is rendered only when the
+ * usage read disclosed a usable credit; prepare and consume are the only calls
+ * that can spend one.
+ */
+function ResetCredits({ t, rpc, store, provider, account, snapshot, now }: {
+  t: T; rpc: SurfaceInjected['rpc']; store: SurfaceInjected['store']
+  provider: ProviderId; account: string; snapshot: StoreSnapshot; now: number
+}) {
+  const usage = usageOf(snapshot, provider, account)
+  const [confirm, setConfirm] = useState<ResetConfirmation | undefined>()
+  const [busy, setBusy] = useState(false)
+  const [outcome, setOutcome] = useState<ResetConsumeOutcome | undefined>()
+  const [error, setError] = useState<string | undefined>()
+  const [applied, setApplied] = useState<{ count: number } | undefined>()
+  const fetchedAt = usage?.fetchedAt
+  const credits = (usage?.resetCredits ?? []).filter(credit => credit.expiresAt === undefined || credit.expiresAt > now)
+  const expiries = credits.map(credit => credit.expiresAt).filter((at): at is number => at !== undefined)
+  const expiresAt = expiries.length === 0 ? undefined : Math.min(...expiries)
+
+  // A refusal clears on the next usage read. A success note is time-boxed so
+  // the refreshed row can take over after the confirmation is read.
+  useEffect(() => { setOutcome(undefined) }, [fetchedAt])
+  useEffect(() => {
+    if (applied === undefined) return
+    const timer = setTimeout(() => { setApplied(undefined) }, 10_000)
+    return () => { clearTimeout(timer) }
+  }, [applied])
+
+  const start = async (): Promise<void> => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      setConfirm(await call(rpc, 'prepareReset', { account }))
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const redeem = async (): Promise<void> => {
+    if (confirm === undefined) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      const result = await call(rpc, 'consumeReset', { account, ticket: confirm.ticket })
+      setConfirm(undefined)
+      if (result === 'reset' || result === 'already_redeemed') {
+        setApplied({ count: credits.length })
+        void store.refreshUsage('manual', provider)
+      } else {
+        setOutcome(result)
+      }
+    } catch (failure) {
+      // The ticket is spent even when the outcome is unknown. Drop the panel
+      // and show the Host's warning instead of inviting a blind retry.
+      setConfirm(undefined)
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (usage === undefined) return null
+  if (usage.resetCreditsError !== undefined) {
+    return (
+      <div className="dsm-reset">
+        <p className="dsm-reset-status dsm-warn" role="status">
+          <Icon name="alert" size={12} />
+          <span>{t('resetUnavailable')} {t('resetRetry')}</span>
+        </p>
+      </div>
+    )
+  }
+  if (applied !== undefined) {
+    const left = Math.max(0, applied.count - 1)
+    const leftText = left === 0 ? t('resetNoneLeft') : left === 1 ? t('resetOneLeft') : tf(t, 'resetCountLeft', { count: left })
+    return (
+      <div className="dsm-reset">
+        <p className="dsm-reset-status dsm-ok" role="status">
+          <Icon name="check" size={12} />
+          <span>{t('resetApplied')}</span>
+          <span className="dsm-note">· {leftText}</span>
+        </p>
+      </div>
+    )
+  }
+  if (outcome === 'nothing_to_reset' || outcome === 'no_credit') {
+    const refused = outcome === 'nothing_to_reset'
+    return (
+      <div className="dsm-reset">
+        <p className="dsm-reset-status dsm-warn" role="status">
+          <Icon name="alert" size={12} />
+          <span>{refused ? t('resetRefused') : t('resetNoCredit')}</span>
+          <span className="dsm-note">{refused ? t('resetRefusedNote') : t('resetNoCreditNote')}</span>
+        </p>
+      </div>
+    )
+  }
+  if (error !== undefined && confirm === undefined && credits.length === 0) {
+    return <div className="dsm-reset"><span className="dsm-card-error" role="alert">{error}</span></div>
+  }
+  if (confirm !== undefined) {
+    const body = confirm.creditExpiresAt === undefined
+      ? tf(t, 'resetConfirmBodyNoExpiry', { count: credits.length })
+      : tf(t, 'resetConfirmBody', { count: credits.length, date: resetDate(confirm.creditExpiresAt) })
+    return (
+      <div className="dsm-reset">
+        <div className="dsm-panel dsm-reset-confirm">
+          <span className="dsm-reset-title">{t('resetConfirmTitle')}</span>
+          <span className="dsm-note">{body}</span>
+          <span className="dsm-note dsm-reset-warning">{t('resetConfirmWarn')}</span>
+          <div className="dsm-panel-foot">
+            <button type="button" className="dsm-btn dsm-ghost" disabled={busy}
+              onClick={() => { setConfirm(undefined); setError(undefined) }}>{t('cancel')}</button>
+            <button type="button" className="dsm-btn dsm-primary" disabled={busy}
+              onClick={() => { void redeem() }}>{busy ? t('resetBusy') : t('resetUse')}</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  if (credits.length === 0) return null
+  const note = expiresAt === undefined ? t('resetRowNoteNoExpiry') : tf(t, 'resetRowNote', { date: resetDate(expiresAt) })
+  return (
+    <div className="dsm-reset">
+      <div className="dsm-reset-row">
+        <span className="dsm-reset-label">{t('resetCredit')}</span>
+        <span className="dsm-tag">{tf(t, 'resetAvailable', { count: credits.length })}</span>
+        <span className="dsm-grow"><span className="dsm-note dsm-ellipsis">{note}</span></span>
+        <button type="button" className="dsm-btn" disabled={busy} onClick={() => { void start() }}>{t('resetUse')}</button>
+      </div>
+      {error === undefined ? null : <span className="dsm-card-error" role="alert">{error}</span>}
+    </div>
   )
 }
 

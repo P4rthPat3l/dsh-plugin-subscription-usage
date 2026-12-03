@@ -518,6 +518,9 @@ export interface ResetCredit {
   expiresAt?: number
 }
 
+/** The backend's answer to spending one banked Codex reset. */
+export type ResetConsumeOutcome = 'reset' | 'nothing_to_reset' | 'no_credit' | 'already_redeemed'
+
 /** Subscription usage of one provider, as served by the `usage` RPC endpoint. */
 export interface ProviderUsage {
   /** Display-only telemetry; does not affect routing or cooldown decisions. */

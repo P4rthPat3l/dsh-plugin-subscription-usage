@@ -452,9 +452,9 @@ export class SubscriptionsAuthController implements AuthController {
     return this.resetRedemption.prepare(account, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
   }
 
-  async consumeReset(account: string, ticket: string, signal: AbortSignal): Promise<void> {
+  async consumeReset(account: string, ticket: string, signal: AbortSignal) {
     if (!this.resetRedemption) throw new BadRequest('Reset redemption unavailable')
-    await this.resetRedemption.redeem(account, ticket, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
+    return this.resetRedemption.redeem(account, ticket, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
   }
 
   usage(provider: UsageProviderId, account: string, signal: AbortSignal, force = false, reason?: UsageReadReason): Promise<ProviderUsage> {
@@ -1365,7 +1365,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     async (account, creditId, requestId, signal) => {
       if (!codexTokens) throw new BadRequest('Codex unavailable')
-      await consumeCodexResetCredit(await codexTokens.session(account), creditId, requestId, proxiedFetch, signal)
+      return consumeCodexResetCredit(await codexTokens.session(account), creditId, requestId, proxiedFetch, signal)
     },
     account => usageTracker.invalidate('codex', account),
   )

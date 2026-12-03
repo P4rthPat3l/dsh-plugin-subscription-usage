@@ -187,7 +187,7 @@ export interface ModelDefaultsController {
 /** Provider-agnostic auth operations the RPC handler delegates to. */
 export interface AuthController {
   prepareReset?(account: string, signal: AbortSignal): Promise<unknown>
-  consumeReset?(account: string, ticket: string, signal: AbortSignal): Promise<void>
+  consumeReset?(account: string, ticket: string, signal: AbortSignal): Promise<unknown>
   /** Current status of one provider. */
   status(provider: ProviderId, sessionId?: string): Promise<ProviderStatus>
   /** Bumped on every usage or serving-account change, so clients know to re-read. */
@@ -725,8 +725,7 @@ async function dispatch(
       return ok(await controller.prepareReset(readString(payload, 'account'), signal))
     case 'consumeReset':
       if (!controller.consumeReset) throw new BadRequest('Reset redemption unavailable')
-      await controller.consumeReset(readString(payload, 'account'), readString(payload, 'ticket'), signal)
-      return ok({ ok: true })
+      return ok(await controller.consumeReset(readString(payload, 'account'), readString(payload, 'ticket'), signal))
     case 'image':
       return ok(await controller.readImage(readImageRef(payload), signal))
     case 'video':

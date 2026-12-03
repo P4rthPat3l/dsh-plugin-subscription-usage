@@ -47,6 +47,7 @@ import type {
   FetchFn,
   ModelEntry,
   ProviderUsage,
+  ResetConsumeOutcome,
   UsageWindow,
 } from './common.js'
 import { proxiedFetch } from '../http.js'
@@ -336,11 +337,18 @@ export async function fetchCodexResetCredits(
   })
 }
 
+/** Codes the ChatGPT backend returns when a reset spend is attempted. */
+const RESET_CONSUME_CODES = ['reset', 'nothing_to_reset', 'no_credit', 'already_redeemed'] as const
+
+function isResetConsumeOutcome(value: unknown): value is ResetConsumeOutcome {
+  return typeof value === 'string' && (RESET_CONSUME_CODES as readonly string[]).includes(value)
+}
+
 /** Spend one banked reset. The caller must already have confirmed the credit is still available. */
 export async function consumeCodexResetCredit(
   session: CodexSession, creditId: string, requestId: string,
   fetchFn: FetchFn = proxiedFetch, signal?: AbortSignal,
-): Promise<void> {
+): Promise<ResetConsumeOutcome> {
   const response = await fetchFn(CODEX_RESET_CREDITS_URL + '/consume', {
     method: 'POST',
     headers: {
@@ -355,7 +363,10 @@ export async function consumeCodexResetCredit(
   })
   if (!response.ok) throw await oauthEndpointError(response, 'codex consume reset')
   const payload = await response.json() as { code?: unknown }
-  if (payload?.code !== 'reset') throw new Error('Reset was not confirmed. Verify the account in Codex before retrying.')
+  if (!isResetConsumeOutcome(payload?.code)) {
+    throw new Error(`codex consume reset: unexpected response (${typeof payload?.code === 'string' ? payload.code : 'missing code'})`)
+  }
+  return payload.code
 }
 
 /** One `rate_limit.*_window` object of the wham/usage payload (subset). */

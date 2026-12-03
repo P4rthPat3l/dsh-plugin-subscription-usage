@@ -5,6 +5,7 @@
  * and Tools inline.
  */
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: the Models page's SlotMap merge (`settings.models.provider-card`).
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
@@ -193,9 +194,9 @@ export function Freshness({ t, snapshot, provider, account, now }: { t: T; snaps
 }
 
 /** One account: header, then its windows on the shared grid. */
-export function Account({ t, provider, account, status, snapshot, prefs, now, onSignIn, compact, hideUsage }: {
+export function Account({ t, provider, account, status, snapshot, prefs, now, onSignIn, compact, hideUsage, footer }: {
   t: T; provider: UsageProviderId; account: AccountStatus; status: ProviderStatus; snapshot: StoreSnapshot
-  prefs: UsagePreferencesView; now: number; onSignIn?: () => void; compact?: boolean; hideUsage?: boolean
+  prefs: UsagePreferencesView; now: number; onSignIn?: () => void; compact?: boolean; hideUsage?: boolean; footer?: ReactNode
 }) {
   const usage = usageOf(snapshot, provider, account.key)
   const expired = usage === undefined && snapshot.usage.get(usageKey(provider, account.key))?.kind === 'error'
@@ -217,6 +218,7 @@ export function Account({ t, provider, account, status, snapshot, prefs, now, on
           {shownWindows(usage.windows).map((window, index) => <WindowRow key={index} t={t} window={window} display={prefs.display} now={now} />)}
         </div>
       )}
+      {footer}
     </div>
   )
 }
