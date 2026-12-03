@@ -36,6 +36,8 @@ import { VideoGenerateToolview, createVideoLoader } from './VideoGenerateToolvie
 import type { VideoGenerateToolviewInjected } from './VideoGenerateToolview.js'
 import { SpeedSelect, createSpeedLoader, createSpeedSetter } from './SpeedSelect.js'
 import type { ModelDirectoriesLike, SpeedSelectInjected } from './SpeedSelect.js'
+import { installEffortCarry } from './model-effort.js'
+import type { ModelEffortSelection, ModelEffortState } from './model-effort.js'
 import { fastCommandDescription } from './fast-command.js'
 
 /** The Host entry id from cordis.patch.yml; the Models page dispatches our card by it. */
@@ -46,7 +48,8 @@ export const inject = ['slots', 'connection', 'locale']
 /** The model-selection service as this plugin uses it. */
 interface ModelDirectoriesService extends ModelDirectoriesLike {
   directoryFor(sessionId: string): ReturnType<ModelDirectoriesLike['directoryFor']> & {
-    store: CurrentModelSource
+    store: CurrentModelSource & { getSnapshot(): ModelEffortState }
+    select(selection: ModelEffortSelection): Promise<unknown>
   }
 }
 
@@ -101,6 +104,15 @@ export function apply(ctx: ClientContext): void {
     const service: unknown = ctx.get('modelDirectories')
     return hasMethod(service, 'directoryFor') ? service as ModelDirectoriesService : undefined
   }
+  // DSH's picker submits a model switch without the current reasoning effort,
+  // so the Host applies the new model's default. Carry the session's level
+  // across when the new model advertises it.
+  ctx.inject(['modelDirectories'], scope => {
+    const service: unknown = scope.get('modelDirectories')
+    if (!hasMethod(service, 'directoryFor')) return
+    scope.effect(() => installEffortCarry(service as ModelDirectoriesService),
+      'dsh-plugin-subscription-usage: carry reasoning effort across model switches')
+  })
   const gaugeInject = (sessionId: string): GaugeInjected => {
     let currentModel: CurrentModelSource | undefined
     try {
