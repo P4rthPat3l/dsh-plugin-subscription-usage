@@ -73,7 +73,7 @@ Restart DSH. In the app, open the account menu at the bottom of the sidebar, cho
 
 This release removes the Antigravity provider. Remove `antigravity` from `providers`, `usage.pinned`, `pool.families` and `pool.tiers` in `cordis.patch.yml` if present; the new schema rejects it there. Delete the obsolete `antigravity` configuration block and `models.antigravity`, which are now ignored. On first start the plugin deletes the stored Antigravity session and cached model list. Revoke the old grant at https://myaccount.google.com/permissions.
 
-To update, run `dsh plugin --profile web add dsh-plugin-subscription-usage@latest` and restart DSH. For a local build, add the tarball to the profile with `dsh plugin --profile web add /path/to/dsh-plugin-subscription-usage-0.8.0.tgz`.
+To update, run `dsh plugin --profile web add dsh-plugin-subscription-usage@latest` and restart DSH. For a local build, add the tarball to the profile with `dsh plugin --profile web add /path/to/dsh-plugin-subscription-usage-0.9.0.tgz`.
 
 ## Quick start
 
