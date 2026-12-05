@@ -36,7 +36,7 @@ A subscription works like any other DSH provider. Sign in with the plan you alre
 | **Settings > Models** | One row per subscription. Sign in, add accounts, choose models, set defaults, toggle tools. |
 | **Settings > Usage** | Pace-aware meters for every metered provider, Left and Used, pace warnings, the composer switch, pins and API keys. Each provider also has a 30-day history with trends, a weekly comparison and a cache share. A Codex account with a banked reset shows a **Reset credit** row that spends one after an inline confirmation. |
 | **Composer** | A one-line gauge for the current model's provider and any pinned providers. Click it for every window, refresh and pin. |
-| **Agent** | The read-only `subscription_usage` tool returns plan, windows, pace and reset times. |
+| **Agent** | The read-only `subscription_usage` tool returns plan, windows, pace and reset times for every signed-in account. |
 
 Subscription sign-in and account setup happen on the Models page. API key providers are added on the Usage page. A signed-in row shows the active account, its plan, the default star and the serving bolt. **Manage** opens the plugin's Accounts and Models tabs, plus Tools where the provider has subscription tools.
 
@@ -184,6 +184,7 @@ Once a key is saved, the seven key providers appear in the Usage page and the ag
     {
       "provider": "codex",
       "account": "you@example.com",
+      "modelIdPrefix": "~account:%5B%22acct%22%2C%22user%22%2C%22you%22%5D:",
       "plan": "plus",
       "windows": [
         { "kind": "session", "usedPercent": 31, "leftPercent": 69, "resetsAt": "2026-11-26T13:26:12.000Z", "pace": "calm" },
@@ -195,7 +196,9 @@ Once a key is saved, the seven key providers appear in the Usage page and the ag
 }
 ```
 
-Pass a `provider` id to narrow the result, or `refresh: true` to force a fresh read. Each entry carries `fetchedAt`, and a failed refresh adds `stale: true`. One provider's `error` does not hide the others. It never returns a token, a key or a key tail. If the name is taken, it registers as `dsh_subscriptions_subscription_usage`.
+Each signed-in account is its own entry. When the account has its own model rows (two or more accounts by default), that entry's `modelIdPrefix` starts those rows in `list_subagent_models`; pass the matching model id as the subagent `model`.
+
+Pass a `provider` id to narrow the result, or `refresh: true` to force a fresh read. Each entry carries `fetchedAt`, and a failed refresh adds `stale: true`. One account's `error` does not hide the others. It never returns a token, a key or a key tail. If the name is taken, it registers as `dsh_subscriptions_subscription_usage`.
 
 ## Configuration
 

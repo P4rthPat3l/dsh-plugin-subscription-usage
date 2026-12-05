@@ -10,8 +10,12 @@ import type { TokenUsageListener } from './replay.js'
 
 /** Reserved namespace, recognized even when malformed or no longer enabled. */
 export const ACCOUNT_MODEL_PREFIX = '~account:'
+/** The part of an account model id that is shared by every model of that account. */
+export function accountModelPrefix(account: string): string {
+  return `${ACCOUNT_MODEL_PREFIX}${encodeURIComponent(account)}:`
+}
 export function accountModelId(account: string, model: string): string {
-  return `${ACCOUNT_MODEL_PREFIX}${encodeURIComponent(account)}:${encodeURIComponent(model)}`
+  return `${accountModelPrefix(account)}${encodeURIComponent(model)}`
 }
 export function parseAccountModelId(id: string): { account: string; model: string } | undefined {
   if (!id.startsWith(ACCOUNT_MODEL_PREFIX)) return undefined

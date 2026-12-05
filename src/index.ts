@@ -90,7 +90,7 @@ import type { CliVersion, NpmCliVersionCache } from './providers/npm-cli-version
 import { CodexClientVersionCache } from './providers/codex-client-version.js'
 import { CodexWebSearchProvider } from './providers/codex-search.js'
 import { PoolAdapter } from './providers/pool.js'
-import { AccountPreferencesAdapter, accountAllowsPool, accountModelId, parseAccountModelId } from './providers/account-preferences.js'
+import { AccountPreferencesAdapter, accountAllowsPool, accountModelId, accountModelPrefix, parseAccountModelId } from './providers/account-preferences.js'
 export type { AccountPreferences, ProviderPreferences } from './provider-settings.js'
 import { ImageAccountPool } from './providers/image-pool.js'
 import { registerWithAlias } from './tools/registration.js'
@@ -1532,9 +1532,14 @@ export function apply(ctx: Context, config: Config): void {
     for (const provider of PROVIDER_IDS) {
       if (!authController.hasUsage(provider)) continue
       const status = await authController.status(provider).catch(() => undefined)
-      const account = status?.accounts.find(entry => entry.key === status.servingAccount)
-        ?? status?.accounts.find(entry => entry.isDefault) ?? status?.accounts[0]
-      if (account !== undefined) targets.push({ provider, key: account.key, label: account.account ?? account.key })
+      for (const account of status?.accounts ?? []) {
+        targets.push({
+          provider,
+          key: account.key,
+          label: account.account ?? account.key,
+          modelIdPrefix: accountModelPrefix(account.key),
+        })
+      }
     }
     for (const view of await authController.keyProviders()) {
       if (view.configured) targets.push({ provider: view.id, key: KEY_ACCOUNT, label: view.name })
