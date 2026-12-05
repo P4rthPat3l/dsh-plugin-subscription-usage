@@ -12,9 +12,10 @@ import type { DisplayUsage, UsageReadReason } from '../usage/service.js'
 import type { HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind } from '../usage/history.js'
 import type { ProxyConfigView, ProxyInput, ProxyTestResult } from '../http.js'
 import type { ResetConfirmation } from '../providers/reset-redemption.js'
+import type { WarmStatusValue } from '../warming/types.js'
 import type { ResetConsumeOutcome } from '../providers/common.js'
 
-export type { CredentialProviderId, KeyProviderId, KeyProviderView, AccountStatus, ProviderStatus, ProviderId, ProviderPreferences, DisplayUsage, UsageReadReason, HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind, ProxyConfigView, ProxyTestResult, ResetConfirmation, ResetConsumeOutcome }
+export type { CredentialProviderId, KeyProviderId, KeyProviderView, AccountStatus, ProviderStatus, ProviderId, ProviderPreferences, DisplayUsage, UsageReadReason, HistoryPoint, HistoryRange, HistorySeries, HistoryWindowKind, ProxyConfigView, ProxyTestResult, ResetConfirmation, ResetConsumeOutcome, WarmStatusValue }
 
 /** Every provider this plugin can route, in Models-page order. Names and metering come from `status`. */
 export const PROVIDERS: readonly ProviderId[] = ['codex', 'claude', 'grok', 'copilot']
@@ -104,6 +105,9 @@ export interface Endpoints {
   video: [{ name: string }, { mediaType: string; dataBase64: string }]
   speed: [{ sessionId: string; model?: string }, { tier: 'standard' | 'fast'; fastModels: string[] }]
   setSpeed: [{ sessionId: string; tier: 'standard' | 'fast'; model?: string }, { ok: true }]
+  warmStatus: [{ sessionId: string }, WarmStatusValue]
+  warmSet: [{ sessionId: string; minutes: number }, WarmStatusValue]
+  warmClear: [{ sessionId: string }, WarmStatusValue]
 }
 
 /**

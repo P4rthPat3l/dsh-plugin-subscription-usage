@@ -36,6 +36,7 @@ A subscription works like any other DSH provider. Sign in with the plan you alre
 | **Settings > Models** | One row per subscription. Sign in, add accounts, choose models, set defaults, toggle tools. |
 | **Settings > Usage** | Pace-aware meters for every metered provider, Left and Used, pace warnings, the composer switch, pins and API keys. Each provider also has a 30-day history with trends, a weekly comparison and a cache share. A Codex account with a banked reset shows a **Reset credit** row that spends one after an inline confirmation. |
 | **Composer** | A one-line gauge for the current model's provider and any pinned providers. Click it for every window, refresh and pin. |
+| **Session header** | A **Keep warm** chip on Claude sessions. It sends one verification read, then reads the one-hour prompt cache every 54 minutes for a chosen window. It shows the next check and read tokens, and stops on a cache miss. |
 | **Agent** | The read-only `subscription_usage` tool returns plan, windows, pace and reset times for every signed-in account. |
 
 Subscription sign-in and account setup happen on the Models page. API key providers are added on the Usage page. A signed-in row shows the active account, its plan, the default star and the serving bolt. **Manage** opens the plugin's Accounts and Models tabs, plus Tools where the provider has subscription tools.
@@ -45,7 +46,7 @@ Subscription sign-in and account setup happen on the Models page. API key provid
 | Provider | Sign in | Models and tools |
 |---|---|---|
 | **ChatGPT (Codex)** | Browser OAuth with ChatGPT. Paste the redirect URL if the browser does not return. | GPT models; image generation, web search, the `/fast` speed tier |
-| **Claude** | Browser OAuth, or import an existing Claude Code login. | Claude models; prompt cache lifetime |
+| **Claude** | Browser OAuth, or import an existing Claude Code login. | Claude models; prompt cache lifetime; per-session warming |
 | **Grok** | Browser OAuth with xAI. | Grok models; image and video generation; X search |
 | **GitHub Copilot** | GitHub device code. | Copilot models |
 
@@ -210,6 +211,9 @@ Most settings are in the UI. Advanced options go in the profile's `cordis.patch.
   config:
     providers: [codex, claude, grok, copilot]
     claudePromptCacheTtl: auto        # auto, 5m or 1h
+    warm:
+      defaultMinutes: 120             # 2 hours
+      maxMinutes: 300                 # 5 hours
     rateLimit:
       wait: true                     # ask DSH's retry layer to wait
       maxWaitMs: 21600000            # six hours
@@ -227,7 +231,9 @@ Most settings are in the UI. Advanced options go in the profile's `cordis.patch.
 | Option | Default | What it does |
 |---|---|---|
 | `providers` | all four | Registers only the listed providers. |
-| `claudePromptCacheTtl` | `auto` | `auto`, `5m` or `1h`. Auto uses one hour for the main conversation and five minutes for subagents. |
+| `claudePromptCacheTtl` | `auto` | `auto`, `5m` or `1h`. Auto uses one hour for the main conversation and five minutes for subagents. Session warming requires the one-hour cache. |
+| `warm.defaultMinutes` | `120` | Default Keep warm window, in minutes. |
+| `warm.maxMinutes` | `300` | Longest window a user can choose, in minutes. |
 | `rateLimit.wait` | `true` | Asks DSH's retry layer to wait for a provider's disclosed rate-limit reset. |
 | `rateLimit.maxWaitMs` | `21600000` | Longest wait, six hours. |
 | `pool.strategy` | `quota_aware` | Account selection: `priority`, `quota_aware` or `quota_normalized`. |
@@ -248,6 +254,7 @@ The plugin keeps its data under `~/.dsh/plugins/subscriptions/`.
 | `models.json` | Model catalogs, no secrets |
 | `proxy.json` | Proxy URL and bypass list, mode 0600 |
 | `usage-history/`, `usage-tokens/` | Quota readings and token totals, one NDJSON file per UTC day, mode 0600; account keys are hashed |
+| `session-warming.json` | Keep-warm intent, account, model, window and counters, mode 0600; no prompt text |
 | `images/`, `videos/` | Generated media |
 
 - Tokens and keys stay in the Host process. The browser page receives account labels, plan names, usage numbers and the last four characters of a key.
@@ -267,6 +274,8 @@ The plugin keeps its data under `~/.dsh/plugins/subscriptions/`.
 **The Edit button is not the plugin's form.** DSH draws its own **Edit** button on every provider row. It opens a generic provider form that points to `cordis.patch.yml`. The plugin's account, model and tool settings are under **Manage**; display preferences are on the Usage page. The host does not let a plugin hide that button.
 
 **Another subscriptions plugin is installed.** Disable it before you install this one. Two plugins cannot both register `codex`, and the second fails with `DUPLICATE_ADAPTER`.
+
+**Keep warm is Claude-only and stops on a miss.** It works on top-level Claude sessions that use the one-hour cache and have no extended thinking or images in the captured request. A cache miss, a model change, a tool change or a pool switch ends the window on purpose; another account cannot read the first account's cache. After a DSH restart, warming resumes on the next message in the session, not while the app is closed.
 
 **The gauge is missing or shows only an icon.** The gauge shows numbers when the current model belongs to a subscription provider or when you pin one. With neither, it shows a meter icon. **Settings > Usage > Composer usage** must be on.
 

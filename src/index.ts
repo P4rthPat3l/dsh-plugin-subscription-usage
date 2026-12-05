@@ -158,6 +158,8 @@ import {
 } from './provider-settings.js'
 import type { ClaudePromptCacheTtlSetting } from './provider-settings.js'
 import { ModelSpeeds } from './model-speeds.js'
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+import { WarmManager } from './warming/controller.js'
 
 export type { ModelEntry, ProviderUsage, UsageWindow } from './providers/common.js'
 export type { RateLimitConfig, RateLimitWait } from './providers/rate-limit.js'
@@ -191,6 +193,16 @@ export interface Config {
    * minutes between messages. Claude only.
    */
   claudePromptCacheTtl?: ClaudePromptCacheTtlSetting
+  /**
+   * Keep a Claude session's one-hour prompt cache alive. Off per session until
+   * the user enables it; the window defaults to 2 hours and is capped at 5.
+   */
+  warm?: {
+    /** Default window for a newly enabled session, in minutes. */
+    defaultMinutes?: number
+    /** Longest window a user can choose, in minutes. */
+    maxMinutes?: number
+  }
   /** Whether and how long a route waits out a closed rate-limit window. */
   rateLimit?: RateLimitConfig
   /** Advisory model catalogs overriding the built-in defaults, per provider. */
@@ -259,6 +271,10 @@ export const Config: z<Config> = z.object({
   codexClientVersion: z.string(),
   streamIdleTimeoutMs: z.number().min(1).default(DEFAULT_STREAM_IDLE_TIMEOUT_MS),
   claudePromptCacheTtl: z.union([...CLAUDE_PROMPT_CACHE_TTLS]).default('auto'),
+  warm: z.object({
+    defaultMinutes: z.number().min(30).max(720).default(120),
+    maxMinutes: z.number().min(30).max(720).default(300),
+  }),
   rateLimit: z.object({
     wait: z.boolean().default(true),
     maxWaitMs: z.number().min(1).default(DEFAULT_RATE_LIMIT_MAX_WAIT_MS),
@@ -780,6 +796,14 @@ export function apply(ctx: Context, config: Config): void {
   // The schema rejects anything else in the settings UI, but `apply` is also
   // called with a plain object (tests, `--patch` overlays), so check here too.
   const claudePromptCacheTtl = readClaudePromptCacheTtl(config.claudePromptCacheTtl)
+  const warmDefaultMinutes = config.warm?.defaultMinutes ?? 120
+  const warmMaxMinutes = Math.max(warmDefaultMinutes, config.warm?.maxMinutes ?? 300)
+  if (!Number.isInteger(warmDefaultMinutes) || warmDefaultMinutes < 30 || warmDefaultMinutes > 720) {
+    throw new Error(`${name}: warm.defaultMinutes must be a whole number from 30 to 720`)
+  }
+  if (!Number.isInteger(warmMaxMinutes) || warmMaxMinutes > 720) {
+    throw new Error(`${name}: warm.maxMinutes must be a whole number from 30 to 720`)
+  }
   // Claude Code's two TTL buckets: the main conversation keeps one hour while
   // delegated sessions and auxiliary requests stay on five minutes. The live
   // agent registry carries the durable origin and delegation depth; a missing
@@ -855,6 +879,8 @@ export function apply(ctx: Context, config: Config): void {
   // captured beside the registrations for the inject block below.
   let codexTokens: AccountTokenManager<CodexSession> | undefined
   let claudeTokens: AccountTokenManager<ClaudeSession> | undefined
+  let claudeAdapter: ClaudeAdapter | undefined
+  let warmManager: WarmManager | undefined
   let grokTokens: AccountTokenManager<GrokSession> | undefined
   // Usage lookups resolve the session through the refresh-aware path, so an
   // expired access token renews instead of failing the lookup.
@@ -1063,6 +1089,7 @@ export function apply(ctx: Context, config: Config): void {
           fetchClaudeUsage(await tokens.session(account), proxiedFetch, signal, () => claudeVersion.resolve())
         const adapter = new ClaudeAdapter({
           onResponse: observeResponse('claude'),
+          onRequestBody: request => warmManager?.capture(request),
           models: catalog.claude,
           streamIdleTimeoutMs,
           rateLimit,
@@ -1078,6 +1105,7 @@ export function apply(ctx: Context, config: Config): void {
           promptCacheTtlOverride: claudeCacheTtlFor,
           pool: () => poolAdapter,
         })
+        claudeAdapter = adapter
         adapters.set('claude', adapter)
         handles.set('claude', register('claude', adapter))
         break
@@ -1231,6 +1259,33 @@ export function apply(ctx: Context, config: Config): void {
       onWarn,
       onTokens: recordTokens,
     })
+  }
+
+  // Session warming is Claude-only and opt-in. It captures the exact body the
+  // adapter sent, so a later pre-warm reads the same prefix and the same
+  // account; the manager persists intent, never prompts.
+  if (claudeAdapter !== undefined) {
+    warmManager = new WarmManager({
+      filePath: dshHomePath('plugins', 'subscriptions', 'session-warming.json'),
+      defaultMinutes: warmDefaultMinutes,
+      maxMinutes: warmMaxMinutes,
+      isEligible: sessionId => {
+        const agent = ctx.get('agents')?.get(sessionId as NonNullable<GenerateOptions['sessionId']>)
+        return agent !== undefined && !isClaudeSubagentSession(agent.session.header)
+      },
+      accountCount: async () => (await claudeTokens?.list() ?? []).length,
+      accountLabel: async account => {
+        const found = (await claudeTokens?.list() ?? []).find(entry => entry.key === account)
+        return found === undefined ? undefined : accountOf('claude', found.session)
+      },
+      modelLabel: model => catalog.claude.find(entry => entry.id === model)?.name,
+      warm: async (body, account, signal) => {
+        if (claudeAdapter === undefined) return { kind: 'error' as const, message: 'Claude is not configured' }
+        return claudeAdapter.prewarm(body, account, signal)
+      },
+      onWarn,
+    })
+    ctx.effect(() => () => { warmManager?.dispose() }, 'dsh-plugin-subscription-usage: session warming timer')
   }
 
   // Keep the full catalog for the editor and routing; filter only picker enumeration.
@@ -1461,7 +1516,7 @@ export function apply(ctx: Context, config: Config): void {
       poolAdapter?.invalidate()
       for (const [route, handle] of handles) handle.replace([route])
     },
-  })
+  }, warmManager)
 
   // OpenCode-style cadence: a startup check (five-minute cache freshness),
   // then one hour between completed runs. Picker reads never schedule refreshes.

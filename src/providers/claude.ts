@@ -12,6 +12,7 @@ import type {
   LlmProviderInfo,
   LlmResolvedModelInfo,
   StreamChunk,
+  TokenUsage,
 } from '@deepseek-ai/dsh-llm'
 import type { FlowSpec } from '../auth/oauth-flow.js'
 import type { ClaudeSession } from '../auth/store.js'
@@ -56,6 +57,8 @@ import {
   subscriptionRetryPolicy,
 } from './rate-limit.js'
 import type { RateLimitResetReader, RateLimitWait } from './rate-limit.js'
+import type { WarmResult } from '../warming/types.js'
+import { prepareWarmBody } from '../warming/body.js'
 
 export const CLAUDE_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e'
 export const CLAUDE_AUTHORIZE_URL = 'https://claude.ai/oauth/authorize'
@@ -571,6 +574,12 @@ export interface ClaudeAdapterOptions {
    * resolved account key. Usage headers ride both 2xx and 429 replies.
    */
   onResponse?: (response: Response, account: string, sessionId: string | undefined) => void
+  /**
+   * Receives the exact serialized body of a main-conversation request that
+   * used the one-hour cache. Warming needs the bytes the provider actually
+   * sees, including the resolved cache breakpoints.
+   */
+  onRequestBody?: (request: { sessionId: string; account: string; model: string; ttl: '1h'; body: string; at: number }) => void
   models: readonly ModelEntry[]
   streamIdleTimeoutMs: number
   tokens: AccountTokenManager<ClaudeSession>
@@ -856,23 +865,24 @@ export class ClaudeAdapter extends LlmAdapter {
     const watchdog = idleWatchdog(options.signal, this.options.streamIdleTimeoutMs)
     try {
       const served = account ?? await this.options.tokens.defaultAccount()
+      const accountKey = served === undefined ? undefined : await this.options.tokens.resolveAccount(served)
       let session = await this.options.tokens.session(served)
       const cacheTtl = this.requestCacheTtl(options)
-      let response = await this.request(options, session, watchdog.signal, cacheTtl)
+      let response = await this.request(options, session, watchdog.signal, cacheTtl, accountKey)
       if (response.status === 401) {
         session = await this.options.tokens.session(served, true)
-        response = await this.request(options, session, watchdog.signal, cacheTtl)
+        response = await this.request(options, session, watchdog.signal, cacheTtl, accountKey)
       }
       if (cacheTtl === '1h' && CACHE_TTL_REJECTION_STATUSES.has(response.status)) {
         const rejection = await oneHourRejection(response)
         if (rejection !== undefined) {
           this.oneHourRejected = true
           this.options.onWarn?.(`claude: one-hour prompt cache rejected, continuing with five minutes (${rejection})`)
-          response = await this.request(options, session, watchdog.signal)
+          response = await this.request(options, session, watchdog.signal, undefined, accountKey)
         }
       }
       if (served !== undefined) {
-        this.options.onResponse?.(response, await this.options.tokens.resolveAccount(served), options.sessionId)
+        this.options.onResponse?.(response, accountKey ?? await this.options.tokens.resolveAccount(served), options.sessionId)
       }
       if (!response.ok) {
         throw await httpLlmError(response, 'claude API', {
@@ -923,7 +933,7 @@ export class ClaudeAdapter extends LlmAdapter {
     return this.options.promptCacheTtlOverride?.(options.sessionId) ?? this.options.promptCacheTtl
   }
 
-  private async request(options: GenerateOptions, session: ClaudeSession, signal: AbortSignal, cacheTtl?: PromptCacheTtl): Promise<Response> {
+  private async request(options: GenerateOptions, session: ClaudeSession, signal: AbortSignal, cacheTtl?: PromptCacheTtl, account?: string): Promise<Response> {
     const messages = await resolveImages(options.messages, this.options.resolveAttachments?.(), signal, CLAUDE_IMAGE_LIMIT)
     if (hostSupportsImageOffload()) {
       const offloadImages = requiredImageOffloadCount(messages, CLAUDE_REQUEST_IMAGE_BUDGET)
@@ -945,20 +955,99 @@ export class ClaudeAdapter extends LlmAdapter {
       ? String(options.reasoningEffort)
       : undefined
     const body = claudeRequestBody(options, messages, maxTokens, thinking, effort, cacheTtl)
-    const cliVersion = await (this.options.resolveCliVersion ?? localClaudeCliVersion)()
+    const serialized = JSON.stringify(body)
+    // Only a one-hour main request is warmable. Capturing the 5-minute fallback
+    // would replace a valid envelope with one the warmer must reject.
+    if (cacheTtl === '1h' && account !== undefined && options.sessionId !== undefined) {
+      this.options.onRequestBody?.({
+        sessionId: String(options.sessionId),
+        account,
+        model: options.model,
+        ttl: cacheTtl,
+        body: serialized,
+        at: Date.now(),
+      })
+    }
     return proxiedFetch(CLAUDE_API_URL, {
       method: 'POST',
-      headers: {
-        'authorization': `Bearer ${session.accessToken}`,
-        'anthropic-version': '2023-06-01',
-        'anthropic-beta': cacheTtl === '1h' ? `${CLAUDE_BETA_FLAGS},${EXTENDED_CACHE_TTL_BETA}` : CLAUDE_BETA_FLAGS,
-        'user-agent': claudeCliUserAgent(cliVersion),
-        'x-app': 'cli',
-        'anthropic-dangerous-direct-browser-access': 'true',
-        'accept': 'text/event-stream',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
+      headers: await this.requestHeaders(session, cacheTtl, 'text/event-stream'),
+      body: serialized,
+      signal,
+    })
+  }
+
+  private async requestHeaders(session: ClaudeSession, cacheTtl: PromptCacheTtl | undefined, accept: string): Promise<Record<string, string>> {
+    const cliVersion = await (this.options.resolveCliVersion ?? localClaudeCliVersion)()
+    return {
+      'authorization': `Bearer ${session.accessToken}`,
+      'anthropic-version': '2023-06-01',
+      'anthropic-beta': cacheTtl === '1h' ? `${CLAUDE_BETA_FLAGS},${EXTENDED_CACHE_TTL_BETA}` : CLAUDE_BETA_FLAGS,
+      'user-agent': claudeCliUserAgent(cliVersion),
+      'x-app': 'cli',
+      'anthropic-dangerous-direct-browser-access': 'true',
+      'accept': accept,
+      'content-type': 'application/json',
+    }
+  }
+
+  /**
+   * Read the captured prompt prefix without producing output. The body already
+   * carries the one-hour cache marks; this only changes stream and max_tokens
+   * and sends the same account token.
+   */
+  async prewarm(raw: string, account: string, signal: AbortSignal): Promise<WarmResult> {
+    if (this.oneHourRejected) return { kind: 'unsupported', reason: 'the endpoint rejected the one-hour cache' }
+    const prepared = prepareWarmBody(raw)
+    if (!prepared.ok) return { kind: 'unsupported', reason: prepared.reason }
+    let session = await this.options.tokens.session(account)
+    let response = await this.sendWarm(session, prepared.body, signal)
+    if (response.status === 401) {
+      session = await this.options.tokens.session(account, true)
+      response = await this.sendWarm(session, prepared.body, signal)
+    }
+    if (response.status === 429) {
+      const retry = Number(response.headers.get('retry-after'))
+      return {
+        kind: 'rate-limited',
+        ...(Number.isFinite(retry) && retry > 0 ? { retryAfterMs: retry * 1000 } : {}),
+      }
+    }
+    if (!response.ok) {
+      const text = await response.text().catch(() => '')
+      if (response.status === 401) return { kind: 'auth', message: 'Claude sign-in expired' }
+      if (CACHE_TTL_REJECTION_STATUSES.has(response.status) && /\bttl\b|cache[_ -]?control|extended-cache-ttl|anthropic-beta|prompt cache/i.test(text)) {
+        this.oneHourRejected = true
+        return { kind: 'unsupported', reason: 'the endpoint rejected the one-hour cache' }
+      }
+      if (response.status === 400 && /max_tokens|thinking|tool_choice|output_config|structured/i.test(text)) {
+        return { kind: 'unsupported', reason: 'the endpoint rejected the pre-warm request' }
+      }
+      return { kind: 'error', status: response.status, message: text.slice(0, 300) || 'Claude pre-warm failed' }
+    }
+    const json = await response.json().catch(() => undefined) as {
+      usage?: {
+        input_tokens?: number
+        output_tokens?: number
+        cache_read_input_tokens?: number
+        cache_creation_input_tokens?: number
+      }
+    } | undefined
+    const usage: TokenUsage = {
+      inputTokens: json?.usage?.input_tokens ?? 0,
+      outputTokens: json?.usage?.output_tokens ?? 0,
+      cacheReadTokens: json?.usage?.cache_read_input_tokens ?? 0,
+      cacheWriteTokens: json?.usage?.cache_creation_input_tokens ?? 0,
+    }
+    if ((usage.cacheReadTokens ?? 0) > 0) return { kind: 'hit', usage }
+    if ((usage.cacheWriteTokens ?? 0) > 0) return { kind: 'miss', usage }
+    return { kind: 'unsupported', reason: 'the response reported no cache usage' }
+  }
+
+  private async sendWarm(session: ClaudeSession, body: string, signal: AbortSignal): Promise<Response> {
+    return proxiedFetch(CLAUDE_API_URL, {
+      method: 'POST',
+      headers: await this.requestHeaders(session, '1h', 'application/json'),
+      body,
       signal,
     })
   }

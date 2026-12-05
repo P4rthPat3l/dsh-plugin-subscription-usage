@@ -35,6 +35,8 @@ import type { ImageGenerateToolviewInjected } from './ImageGenerateToolview.js'
 import { VideoGenerateToolview, createVideoLoader } from './VideoGenerateToolview.js'
 import type { VideoGenerateToolviewInjected } from './VideoGenerateToolview.js'
 import { SpeedSelect, createSpeedLoader, createSpeedSetter } from './SpeedSelect.js'
+import { WarmChip, createWarmLoader, createWarmSetter, createWarmClearer } from './WarmChip.js'
+import type { WarmChipInjected } from './WarmChip.js'
 import type { ModelDirectoriesLike, SpeedSelectInjected } from './SpeedSelect.js'
 import { installEffortCarry } from './model-effort.js'
 import type { ModelEffortSelection, ModelEffortState } from './model-effort.js'
@@ -140,6 +142,18 @@ export function apply(ctx: ClientContext): void {
     name: 'tool.call.toolview', key: 'video_generate', locale: LOCALE_NS,
     inject: (): VideoGenerateToolviewInjected => ({ loadVideo: createVideoLoader(connection.rpc) }),
   }, VideoGenerateToolview))
+  const warmInject = (sessionId: string): WarmChipInjected => {
+    const currentModel = models()?.directoryFor(sessionId).store
+    return {
+      loadWarm: createWarmLoader(connection, sessionId),
+      setWarm: createWarmSetter(connection, sessionId),
+      clearWarm: createWarmClearer(connection, sessionId),
+      ...(currentModel === undefined ? {} : { currentModel }),
+    }
+  }
+  ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+    name: 'conversation.session.header.actions', id: 'subscription-models.warm', order: 20, locale: LOCALE_NS, inject: warmInject,
+  }, WarmChip))
   ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
     name: 'conversation.input.right', id: 'codex-speed', order: 0, locale: LOCALE_NS,
     inject: (sessionId: string): SpeedSelectInjected => ({

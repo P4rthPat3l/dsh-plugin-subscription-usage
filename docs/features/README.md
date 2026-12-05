@@ -11,3 +11,4 @@
 | [FEAT-007](FEAT-007-account-models-in-picker.md) | Account models in the model picker | active | shipped_unverified | Parth Patel |
 | [FEAT-008](FEAT-008-usage-history.md) | Usage history and trends | active | shipped_unverified | Parth Patel |
 | [FEAT-009](FEAT-009-codex-reset-credits.md) | Codex reset credits | active | shipped_unverified | Parth Patel |
+| [FEAT-010](FEAT-010-session-warming.md) | Keep session warm for Claude | active | shipped_unverified | Parth Patel |

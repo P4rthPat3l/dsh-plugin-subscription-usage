@@ -20,6 +20,7 @@ import { isCredentialProviderId, isKeyProviderId, KEY_ACCOUNT, KEY_PROVIDER_IDS 
 import type { CredentialProviderId, CredentialProviderView, KeyProviderId, KeyProviderView, UsageProviderId } from '../usage-providers/index.js'
 import type { ProxyConfigView, ProxyDraft, ProxyInput, ProxyTestResult } from '../http.js'
 import type { CliVersion } from '../providers/npm-cli-version.js'
+import type { WarmController, WarmStatusValue } from '../warming/types.js'
 
 /** Internal endpoint dispatcher used after the host authenticates an exact Fetch route. */
 export type SubscriptionsRpcHandler = (
@@ -44,6 +45,7 @@ export const SUBSCRIPTIONS_AUTH_ENDPOINTS = [
   'status', 'login', 'manual', 'cancel', 'logout', 'setDefault', 'usage', 'history', 'historyClear',
   'image', 'video', 'prepareReset', 'consumeReset',
   'speed', 'setSpeed',
+  'warmStatus', 'warmSet', 'warmClear',
   'proxyGet', 'proxySet', 'proxyTest',
   'keysSet', 'keysRemove',
   'modelDefaults', 'setModelDefault',
@@ -431,6 +433,15 @@ function readSpeedTier(payload: unknown): SpeedTier {
   return tier
 }
 
+/** Validate the warmSet window in whole minutes. */
+function readWarmMinutes(payload: unknown): number {
+  const minutes = (payload as Record<string, unknown>).minutes
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 30 || minutes > 720) {
+    throw new BadRequest('payload.minutes must be a whole number from 30 to 720')
+  }
+  return minutes
+}
+
 /** Validate the `image` endpoint's payload into a full attachment reference. */
 function readImageRef(payload: unknown): ImageAttachmentRef {
   if (typeof payload !== 'object' || payload === null) throw new BadRequest('payload must be an object')
@@ -625,6 +636,7 @@ async function dispatch(
   payload: unknown,
   signal: AbortSignal,
   providerSettings?: ProviderSettingsController,
+  warm?: WarmController,
 ): Promise<RpcResult<unknown>> {
   switch (endpoint) {
     case 'providerSettings':
@@ -737,6 +749,15 @@ async function dispatch(
       await speed.setSpeed(readSessionId(payload), readSpeedTier(payload),
         (payload as Record<string, unknown>).model === undefined ? undefined : readString(payload, 'model'))
       return ok({ ok: true })
+    case 'warmStatus':
+      if (warm === undefined) throw new BadRequest('session warming is unavailable')
+      return ok(await warm.status(readSessionId(payload)))
+    case 'warmSet':
+      if (warm === undefined) throw new BadRequest('session warming is unavailable')
+      return ok(await warm.set(readSessionId(payload), readWarmMinutes(payload)))
+    case 'warmClear':
+      if (warm === undefined) throw new BadRequest('session warming is unavailable')
+      return ok(await warm.clear(readSessionId(payload)))
     case 'proxyGet':
       if (proxy === undefined) throw new BadRequest('proxy configuration is unavailable')
       return ok(await proxy.get())
@@ -777,6 +798,7 @@ export function registerAuthRpc(
   proxy: ProxyConfigController | undefined = undefined,
   modelDefaults: ModelDefaultsController | undefined = undefined,
   providerSettings: ProviderSettingsController | undefined = undefined,
+  warm?: WarmController,
 ): void {
   // `connection` is not in this plugin's inject list (headless compositions
   // lack it), so its startup order is unconstrained: defer registration until
@@ -794,7 +816,7 @@ export function registerAuthRpc(
     const connection = ctx.get('connection') as HostConnectionHandle
     const handler: SubscriptionsRpcHandler = async (endpoint, payload, signal) => {
       try {
-        return await dispatch(controller, speed, proxy, modelDefaults, endpoint, payload, signal, providerSettings)
+        return await dispatch(controller, speed, proxy, modelDefaults, endpoint, payload, signal, providerSettings, warm)
       } catch (error) {
         return failure(error)
       }
